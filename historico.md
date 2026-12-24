@@ -1,5 +1,26 @@
 # Histórico de Alterações
 
+## 2026-12-24 — Lançamento OrcaFillet v1.0.0 e nova logo oficial transparente (`1.0.0`)
+
+### Resumo
+- **Versão promovida para `1.0.0`:** atualizado em `orca_fillet_plugin.py` (PEP 723 e cabeçalho da interface), `build_wheel.py`, `docs/index.html` e `tests/test_fillet_geometry.py`.
+- **Nova logo oficial (`docs/logo.png` e `logo.png`):** processada a nova arte *OrcaFillet — Primitive Rounder Plugin* com fundo branco removido (alpha real `(0, 0, 0, 0)` nos 4 cantos, `833×833` em `docs/logo.png` e `512×512` em `logo.png`).
+- **Limpeza de `dist/`:** gerado `dist/OrcaFillet-1.0.0-py3-none-any.whl` e removido o pacote `0.7.6`.
+
+### Principais arquivos alterados
+- `orca_fillet_plugin.py`
+- `build_wheel.py`
+- `docs/index.html`
+- `docs/logo.png`
+- `logo.png`
+- `tests/test_fillet_geometry.py`
+- `dist/OrcaFillet-1.0.0-py3-none-any.whl`
+- `historico.md`
+
+### Status dos testes, build e git
+- `python -m unittest discover -s tests -v`: **27 testes executados, 27 OK** (`0.696s`, Python 3.12.6).
+- `python build_wheel.py`: **OK** (`dist/OrcaFillet-1.0.0-py3-none-any.whl`).
+
 ## 2026-12-24 — Nome "OrcaFillet" exibido ao lado do ícone na barra (`0.7.6`)
 
 ### Resumo

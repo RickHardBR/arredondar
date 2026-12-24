@@ -380,7 +380,7 @@ class TestSTLAndHelpers(unittest.TestCase):
     self.assertTrue(page.is_file())
     text = page.read_text(encoding="utf-8")
     self.assertIn("OrcaFillet", text)
-    self.assertIn("0.7.6", text)
+    self.assertIn("1.0.0", text)
 
   def test_album_unique_paths_list_and_delete(self):
     from orca_fillet_plugin import _unique_stl_path

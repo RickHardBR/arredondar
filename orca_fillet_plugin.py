@@ -6,7 +6,7 @@
 # name = "OrcaFillet"
 # description = "Estúdio 3D interativo (estilo Fusion 360) com booleana exata (manifold3d) para arredondar e chanfrar arestas de primitivas e peças prontas sem deformar furos ou faces."
 # author = "RickHardBR"
-# version = "0.7.6"
+# version = "1.0.0"
 # ///
 """OrcaFillet — Plugin OrcaSlicer (arquivo único autocontido) — v0.5.0."""
 
@@ -1934,7 +1934,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
 <body>
   <div class="header">
     <div>
-      <h1>OrcaFillet <span style="font-size:11px;color:var(--muted);font-weight:400;">v0.7.6 · Face & Álbum</span></h1>
+      <h1>OrcaFillet <span style="font-size:11px;color:var(--muted);font-weight:400;">v1.0.0</span></h1>
     </div>
     <div class="tabs">
       <button class="tab-btn active" data-tab="prim" type="button">Peça na Mesa</button>
