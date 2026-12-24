@@ -1,3 +1,5 @@
+<img src="logo.png" alt="OrcaFillet" width="76" height="76" />
+
 # OrcaFillet (`v0.4.0`) — Plugin para OrcaSlicer
 
 Estúdio 3D interativo (estilo **Fusion 360**) para arredondar e chanfrar arestas de **primitivas** e **peças prontas** diretamente dentro do **OrcaSlicer 2.4+**.

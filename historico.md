@@ -1,5 +1,17 @@
 # Histórico de Alterações
 
+## 2026-12-24 — Logo no topo do README.md (`1.0.0`)
+
+### Resumo
+- Adicionada `logo.png` no início do `README.md` com `width="76" height="76"` (equivalente a `20 × 20 mm` em 96 DPI, formato compatível com o GitHub).
+
+### Principais arquivos alterados
+- `README.md`
+- `historico.md`
+
+### Status do git
+- Commit enviado para `origin/main` (`https://github.com/RickHardBR/arredondar.git`).
+
 ## 2026-12-24 — Lançamento OrcaFillet v1.0.0 e nova logo oficial transparente (`1.0.0`)
 
 ### Resumo
