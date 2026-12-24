@@ -3516,7 +3516,7 @@ if HAS_ORCA:
 
   class FilletPage(orca.pages.PagesPluginCapabilityBase):
     def get_name(self) -> str:
-      return ""
+      return "OrcaFillet"
 
     def get_icon(self) -> str:
       return _tab_icon_path()

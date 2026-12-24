@@ -1,5 +1,18 @@
 # Histórico de Alterações
 
+## 2026-12-24 — Nome "OrcaFillet" exibido ao lado do ícone na barra (`0.7.6`)
+
+### Resumo
+- `FilletPage.get_name()` atualizado de `""` para **`"OrcaFillet"`**, exibindo o nome oficial ao lado do ícone `tab_icon.svg` na barra superior do OrcaSlicer.
+
+### Principais arquivos alterados
+- `orca_fillet_plugin.py`
+- `dist/OrcaFillet-0.7.6-py3-none-any.whl`
+- `historico.md`
+
+### Status do build e git
+- `python build_wheel.py`: **OK** (`dist/OrcaFillet-0.7.6-py3-none-any.whl`).
+
 ## 2026-12-24 — Ícone da barra com badge colorido de alto contraste (`0.7.6`)
 
 ### Resumo
