@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Estado local / preferências de teste do plugin
+.plugin_state/
+
+# Logs e arquivos temporários
+*.log
+*.log.*
+*.tmp
+*.bak
+
+# Ambiente / IDE / Sistema operacional
+.venv/
+venv/
+.env
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
