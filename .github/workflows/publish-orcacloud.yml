@@ -1,0 +1,57 @@
+name: Publish to OrcaCloud
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  PLUGIN_FILES: "dist/*.whl"
+  PUBLISH_URL: "https://api.orcaslicer.com/api/v1/plugin-publish/plugins/50e679db-88bf-4bff-8a40-7cb7842b5b7a/releases"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish release to OrcaCloud
+        run: |
+          set -euo pipefail
+
+          oidc_token="$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=orcacloud" | jq -r .value)"
+
+          version="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ] || [ "$version" = "main" ]; then
+            version="$(grep -m1 '^VERSION = ' build_wheel.py | cut -d'"' -f2)"
+          fi
+          changelog="$(jq -r '.release.body // ""' "$GITHUB_EVENT_PATH" | head -c 4000)"
+
+          metadata="$(jq -cn \
+            --arg version "$version" \
+            --arg changelog "$changelog" \
+            '{version: $version, changelog: $changelog}')"
+
+          form_args=()
+          for pattern in ${PLUGIN_FILES}; do
+            for file in ${pattern}; do
+              if [ -f "$file" ]; then
+                form_args+=(-F "files=@$file")
+              fi
+            done
+          done
+
+          if [ ${#form_args[@]} -eq 0 ]; then
+            echo "Error: No plugin files matched PLUGIN_FILES: ${PLUGIN_FILES}" >&2
+            exit 1
+          fi
+
+          curl -sS -f -X POST "$PUBLISH_URL" \
+            -H "Authorization: Bearer $oidc_token" \
+            -F "metadata=$metadata" \
+            "${form_args[@]}"
