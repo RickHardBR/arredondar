@@ -31,6 +31,7 @@ def build_wheel() -> Path:
 
   plugin_src = (ROOT / "orca_fillet_plugin.py").read_bytes()
   icon_svg = (ROOT / "icon.svg").read_bytes() if (ROOT / "icon.svg").exists() else b""
+  logo_png = (ROOT / "logo.png").read_bytes() if (ROOT / "logo.png").exists() else b""
   readme = (ROOT / "README.md").read_bytes() if (ROOT / "README.md").exists() else b""
 
   metadata = (
@@ -75,6 +76,8 @@ def build_wheel() -> Path:
   }
   if icon_svg:
     files[f"{PKG_NAME}/icon.svg"] = icon_svg
+  if logo_png:
+    files[f"{PKG_NAME}/logo.png"] = logo_png
 
   record_lines = []
   with zipfile.ZipFile(whl_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:

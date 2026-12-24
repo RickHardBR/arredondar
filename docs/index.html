@@ -201,8 +201,6 @@
       <button class="tab-btn active" data-tab="overview" type="button">Visão Geral</button>
       <button class="tab-btn" data-tab="install" type="button">Instalação Local</button>
       <button class="tab-btn" data-tab="usage" type="button">Como Usar</button>
-      <button class="tab-btn" data-tab="publish" type="button">Publicar no Orca Cloud</button>
-      <button class="tab-btn" data-tab="deploy" type="button">Deploy GitHub / Vercel</button>
     </nav>
 
     <section id="overview" class="panel active">
@@ -275,34 +273,6 @@
             <li>Clique em <b>Aplicar na peça (acumular)</b> e depois em <b>Gerar STL arredondado</b>.</li>
           </ul>
         </div>
-      </div>
-    </section>
-
-    <section id="publish" class="panel">
-      <div class="card">
-        <h3>Como publicar oficialmente no OrcaSlicer Plugin Hub</h3>
-        <ol>
-          <li>Acesse <a href="https://cloud.orcaslicer.com" target="_blank" rel="noopener" style="color:#5eead4;">cloud.orcaslicer.com</a> e faça login na sua conta.</li>
-          <li>Vá em <b>Plugins → aba Shared</b> e clique no botão <b><code>+</code></b> (Create plugin).</li>
-          <li>Faça upload do pacote <code>dist/OrcaFillet-0.7.6-py3-none-any.whl</code> (ou <code>orca_fillet_plugin.py</code>).</li>
-          <li>Em <b>Thumbnail</b>, envie a logo <code>docs/logo.png</code> (fundo transparente, aceita até 2 MB).</li>
-          <li>Preencha <b>Name</b> (<code>OrcaFillet</code>), <b>Version</b> (<code>0.7.6</code>), <b>Minimum OrcaSlicer version</b> (<code>2.4.0</code> ou <code>2.5.0</code>), <b>Description</b>, <b>Tags</b> (<code>fillet, chamfer, rounding, mesh, 3d, utility</code>) e <b>Changelog</b>.</li>
-          <li>Ative a chave <b>Public plugin</b> para aparecer para todos no Plugin Hub e clique em <b>Create plugin</b>.</li>
-        </ol>
-        <div class="highlight-box">
-          <b>Automação opcional via GitHub:</b> também é possível publicar automaticamente a cada GitHub Release usando GitHub Actions. Consulte a documentação oficial em <code>cloud.orcaslicer.com/wiki/#publish-from-github</code>.
-        </div>
-      </div>
-    </section>
-
-    <section id="deploy" class="panel">
-      <div class="card">
-        <h3>Publicar esta página no GitHub Pages ou Vercel</h3>
-        <ul>
-          <li><b>Vercel (mais rápido):</b> importe seu repositório no painel da Vercel, defina <b>Root Directory</b> como <code>docs</code>, Framework Preset como <code>Other</code> e clique em <b>Deploy</b>.</li>
-          <li><b>GitHub Pages:</b> no repositório, vá em <b>Settings → Pages</b>, escolha <b>Deploy from a branch</b>, selecione <code>main</code> e pasta <code>/docs</code>, e clique em <b>Save</b>.</li>
-          <li>O arquivo <code>docs/index.html</code> e a logo <code>docs/logo.png</code> já estão prontos para deploy estático sem etapa de build.</li>
-        </ul>
       </div>
     </section>
 

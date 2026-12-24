@@ -3482,9 +3482,19 @@ PAGE_HTML = r"""<!DOCTYPE html>
 
 
 if HAS_ORCA:
+  def _tab_icon_path() -> str:
+    base_dir = Path(__file__).resolve().parent
+    for candidate in (base_dir / "logo.png", base_dir / "docs" / "logo.png", base_dir / "icon.svg"):
+      if candidate.is_file():
+        return str(candidate)
+    return ""
+
   class FilletPage(orca.pages.PagesPluginCapabilityBase):
     def get_name(self) -> str:
       return "Arredondar"
+
+    def get_icon(self) -> str:
+      return _tab_icon_path()
 
     def get_ui(self) -> str:
       return PAGE_HTML

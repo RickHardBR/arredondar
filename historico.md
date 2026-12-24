@@ -1,5 +1,22 @@
 # Histórico de Alterações
 
+## 2026-12-24 — Ícone transparente na aba do OrcaSlicer e limpeza da página pública (`0.7.6`)
+
+### Resumo
+- **Página pública enxuta (`docs/index.html`):** removidas as abas internas **Publicar no Orca Cloud** e **Deploy GitHub / Vercel**, mantendo apenas **Visão Geral**, **Instalação Local** e **Como Usar**.
+- **Ícone transparente na barra do OrcaSlicer (`get_icon`):** implementado `FilletPage.get_icon()` em `orca_fillet_plugin.py` retornando o caminho de `logo.png` (fundo transparente), e atualizado `build_wheel.py` para empacotar `logo.png` dentro do `.whl`.
+
+### Principais arquivos alterados
+- `docs/index.html`
+- `orca_fillet_plugin.py`
+- `build_wheel.py`
+- `dist/OrcaFillet-0.7.6-py3-none-any.whl`
+- `historico.md`
+
+### Status dos testes, build e git
+- `python -m unittest discover -s tests -v`: **27 testes executados, 27 OK** (`0.858s`, Python 3.12.6).
+- `python build_wheel.py`: **OK** (`dist/OrcaFillet-0.7.6-py3-none-any.whl` inclui `orcafillet/logo.png`).
+
 ## 2026-12-24 — Nova logo PNG com fundo transparente e preparação para GitHub (`0.7.6`)
 
 ### Resumo
@@ -16,7 +33,7 @@
 - `historico.md`
 
 ### Status do git / push
-- **Em execução.**
+- Commit `b9611e8` enviado com sucesso para `https://github.com/RickHardBR/arredondar.git` (`main`, 12 arquivos limpos).
 
 ## 2026-12-24 — Logo oficial, página HTML v0.7.6 para GitHub/Vercel e guia de publicação (`0.7.6`)
 
