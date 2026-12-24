@@ -43,8 +43,18 @@
     flex-wrap: wrap;
     gap: 10px;
   }
+  .topbar-right { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .topbar a { color: #5eead4; text-decoration: none; font-weight: 600; }
   .topbar a:hover { text-decoration: underline; }
+  .lang-select {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
   .hero {
     background: var(--card);
     border: 1px solid var(--border);
@@ -142,16 +152,6 @@
     border-radius: 5px;
     font-size: 12px;
   }
-  pre {
-    background: #101214;
-    border: 1px solid #2b3038;
-    border-radius: 8px;
-    padding: 12px 14px;
-    overflow-x: auto;
-    font-size: 12.5px;
-    color: #e5e7eb;
-    margin: 10px 0 0;
-  }
   .meta-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   .meta-table td { padding: 9px 6px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
   .meta-table td:first-child { color: var(--muted); width: 210px; }
@@ -171,82 +171,88 @@
 <body>
   <div class="wrap">
     <div class="topbar">
-      <span>OrcaSlicer Plugin · por <b>RickHardBR</b></span>
-      <span>
-        <a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub" target="_blank" rel="noopener">Abrir Orca Cloud Plugin Hub ↗</a>
-      </span>
+      <span id="topAuthor">OrcaSlicer Plugin · por <b>RickHardBR</b></span>
+      <div class="topbar-right">
+        <a id="topHub" href="https://cloud.orcaslicer.com/app/plugins/plugin-hub" target="_blank" rel="noopener">Abrir Orca Cloud Plugin Hub ↗</a>
+        <select id="langSelect" class="lang-select" aria-label="Idioma / Language">
+          <option value="pt-BR">🇧🇷 Português</option>
+          <option value="en">🇺🇸 English</option>
+          <option value="es">🇪🇸 Español</option>
+        </select>
+      </div>
     </div>
 
     <section class="hero">
       <img class="icon" src="./logo.png" alt="Logo OrcaFillet" />
       <div class="hero-main">
         <h1>OrcaFillet</h1>
-        <p>Estúdio 3D interativo (estilo Autodesk Fusion 360) com booleana exata (<code>manifold3d</code>) para arredondar e chanfrar primitivas e peças prontas diretamente dentro do OrcaSlicer.</p>
+        <p id="heroDesc">Estúdio 3D interativo (estilo Autodesk Fusion 360) com booleana exata (<code>manifold3d</code>) para arredondar e chanfrar primitivas e peças prontas diretamente dentro do OrcaSlicer.</p>
         <div class="badges">
           <span class="badge">v1.0.1</span>
-          <span class="badge blue">manifold3d Exato</span>
-          <span class="badge">Álbum STLs + Envio p/ Mesa</span>
-          <span class="badge amber">Permissões Mínimas</span>
-          <span class="badge gray">OrcaSlicer 2.4 / 2.5+</span>
+          <span class="badge blue" id="bManifold">manifold3d Exato</span>
+          <span class="badge" id="bAlbum">Álbum STLs + Envio p/ Mesa</span>
+          <span class="badge amber" id="bPerm">Permissões Mínimas</span>
+          <span class="badge gray">OrcaSlicer 2.5+</span>
         </div>
         <div class="cta-row">
-          <a class="btn" href="../dist/OrcaFillet-1.0.1-py3-none-any.whl" download>Baixar Pacote (.whl)</a>
-          <a class="btn btn-sec" href="../orca_fillet_plugin.py" download>Baixar Script Único (.py)</a>
+          <a class="btn" id="btnWhl" href="https://github.com/RickHardBR/arredondar/releases/download/v1.0.1/OrcaFillet-1.0.1-py3-none-any.whl">Baixar Pacote (.whl)</a>
+          <a class="btn btn-sec" id="btnPy" href="https://github.com/RickHardBR/arredondar/blob/main/orca_fillet_plugin.py" target="_blank" rel="noopener">Ver Script Único (.py)</a>
           <a class="btn btn-sec" href="https://cloud.orcaslicer.com/app/plugins/plugin-hub" target="_blank" rel="noopener">Orca Cloud Hub ↗</a>
         </div>
       </div>
     </section>
 
     <nav class="tabs">
-      <button class="tab-btn active" data-tab="overview" type="button">Visão Geral</button>
-      <button class="tab-btn" data-tab="install" type="button">Instalação Local</button>
-      <button class="tab-btn" data-tab="usage" type="button">Como Usar</button>
+      <button class="tab-btn active" data-tab="overview" type="button" id="tOverview">Visão Geral</button>
+      <button class="tab-btn" data-tab="install" type="button" id="tInstall">Instalação Local</button>
+      <button class="tab-btn" data-tab="usage" type="button" id="tUsage">Como Usar</button>
     </nav>
 
     <section id="overview" class="panel active">
       <div class="grid">
         <div class="card">
-          <h3>Peça na Mesa (Interface Unificada)</h3>
-          <p>Barra vertical com ícones e opção <b>Recolher</b>, painéis laterais ocultáveis (<code>«</code> / <code>»</code>), <b>Limpar seleção</b>, <b>Limpar modificações</b> com confirmação, <b>Desfazer (Ctrl+Z)</b> e <b>Reset câmera</b>.</p>
+          <h3 id="c1t">Peça na Mesa (Interface Unificada)</h3>
+          <p id="c1p">Barra vertical com ícones e modo <b>Recolher</b>, painéis laterais ocultáveis (<code>«</code> / <code>»</code>), <b>Limpar seleção</b>, <b>Limpar modificações</b> com confirmação, <b>Desfazer (Ctrl+Z)</b>, <b>Reset câmera</b> e seletor de idioma (<b>PT / EN / ES</b>).</p>
         </div>
         <div class="card">
-          <h3>Modo Face com Seta (estilo Fusion 360)</h3>
-          <p>Clique em uma face do Cubo/Caixa para destacar em azul e arraste a seta no sentido da peça para ajustar o raio/chanfro em tempo real, com cantos em esquadria simétrica.</p>
+          <h3 id="c2t">Modo Face com Seta (estilo Fusion 360)</h3>
+          <p id="c2p">Clique em uma face do Cubo/Caixa, Cilindro, Disco, Cone, Tubo, Prisma ou Pirâmide para destacar em azul e arraste a seta no sentido da peça para ajustar o raio/chanfro em tempo real.</p>
         </div>
         <div class="card">
-          <h3>Malha Real (STL / Booleana Exata)</h3>
-          <p>Lê a malha real da mesa (preservando escala e ignorando volumes negativos) ou qualquer <code>.stl</code>. Suporta <b>Cadeia (Loop)</b>, <b>Atrás: Não/Sim</b>, cortes acumulados e <b>recuo fino por aresta</b> (<code>0.05</code> a <code>1.0 mm</code>).</p>
+          <h3 id="c3t">Malha Real (STL / Booleana Exata)</h3>
+          <p id="c3p">Lê a malha real da mesa (preservando escala e ignorando volumes negativos) ou qualquer <code>.stl</code> (com janela nativa de seleção). Suporta <b>Cadeia (Loop)</b>, <b>Atrás: Não/Sim</b>, cortes acumulados e <b>recuo fino por aresta</b> (<code>0.05</code> a <code>1.0 mm</code>).</p>
         </div>
         <div class="card">
-          <h3>Álbum STLs + Envio para a Mesa</h3>
-          <p>Salva cada peça gerada sem sobrescrever arquivos anteriores, exibe miniaturas 3D em cards uniformes e permite <b>enviar em lote para a mesa</b> ou excluir com segurança.</p>
+          <h3 id="c4t">Álbum STLs + Envio para a Mesa</h3>
+          <p id="c4p">Salva cada peça gerada sem sobrescrever arquivos anteriores, exibe miniaturas 3D em cards uniformes e permite <b>enviar em lote para a mesa</b> ou excluir com segurança.</p>
         </div>
       </div>
 
       <div class="card" style="margin-top:14px;">
-        <h3>Ficha Técnica do Plugin</h3>
+        <h3 id="specTitle">Ficha Técnica do Plugin</h3>
         <table class="meta-table">
-          <tr><td>Nome oficial</td><td><b>OrcaFillet</b></td></tr>
-          <tr><td>Autor</td><td>RickHardBR</td></tr>
-          <tr><td>Versão atual</td><td><code>1.0.1</code></td></tr>
-          <tr><td>Dependências</td><td><code>numpy</code>, <code>manifold3d</code> (instaladas automaticamente pelo OrcaSlicer)</td></tr>
-          <tr><td>Capacidades</td><td><code>Pages</code> (aba <b>Arredondar</b>), <code>Script</code>, <code>SlicingPipeline</code> (opcional)</td></tr>
-          <tr><td>Compatibilidade</td><td>OrcaSlicer 2.4 / 2.5+ (Windows, macOS, Linux)</td></tr>
+          <tr><td id="mNameL">Nome oficial</td><td><b>OrcaFillet</b></td></tr>
+          <tr><td id="mAuthL">Autor</td><td>RickHardBR</td></tr>
+          <tr><td id="mVerL">Versão atual</td><td><code>1.0.1</code></td></tr>
+          <tr><td id="mLangL">Idiomas</td><td>Português (BR) · English · Español</td></tr>
+          <tr><td id="mDepL">Dependências</td><td id="mDepV"><code>numpy</code>, <code>manifold3d</code> (instaladas automaticamente pelo OrcaSlicer)</td></tr>
+          <tr><td id="mCapL">Capacidades</td><td id="mCapV"><code>Pages</code> (aba <b>OrcaFillet</b>), <code>Script</code>, <code>SlicingPipeline</code> (opcional)</td></tr>
+          <tr><td id="mCompL">Compatibilidade</td><td>OrcaSlicer 2.5+ (Windows, macOS, Linux)</td></tr>
         </table>
       </div>
     </section>
 
     <section id="install" class="panel">
       <div class="card">
-        <h3>Instalação Local no OrcaSlicer</h3>
-        <ol>
+        <h3 id="instTitle">Instalação Local no OrcaSlicer</h3>
+        <ol id="instList">
           <li>Baixe <code>OrcaFillet-1.0.1-py3-none-any.whl</code> (ou <code>orca_fillet_plugin.py</code>).</li>
           <li>Abra o <b>OrcaSlicer</b> e vá em <b>Arquivo → Plugins</b>.</li>
           <li>Clique na seta ao lado de <b>Browse plugins</b> e escolha <b>Install local plugin</b>.</li>
           <li>Selecione o arquivo <code>.whl</code> baixado e marque <b>Ativar</b>.</li>
           <li>Aceite a solicitação única de permissões (somente pasta <code>Downloads\orca_arredondados</code> e executável do OrcaSlicer).</li>
         </ol>
-        <div class="highlight-box">
+        <div class="highlight-box" id="instTip">
           <b>Dica para o botão "Enviar para a mesa":</b> ative <b>Preferências → Geral → Permitir apenas uma instância do OrcaSlicer</b> para que a peça entre direto na janela aberta.
         </div>
       </div>
@@ -255,19 +261,19 @@
     <section id="usage" class="panel">
       <div class="grid">
         <div class="card">
-          <h3>Primitivas (Cubo, Cilindro, Disco, Cone, Tubo, Prisma, Pirâmide)</h3>
-          <ul>
+          <h3 id="u1t">Primitivas (Cubo, Cilindro, Disco, Cone, Tubo, Prisma, Pirâmide)</h3>
+          <ul id="u1l">
             <li>Adicione uma primitiva na mesa do OrcaSlicer.</li>
-            <li>Abra a aba <b>Arredondar → Peça na Mesa</b> e clique em <b>Atualizar</b>.</li>
+            <li>Abra a aba <b>OrcaFillet → Peça na Mesa</b> e clique em <b>Atualizar</b>.</li>
             <li>Clique em <b>Primitiva</b> no card da peça, escolha <b>Aresta</b> ou <b>Face (4)</b>.</li>
             <li>Arraste a seta azul ou ajuste o raio/chanfro e clique em <b>Aplicar</b>.</li>
             <li>Gere o STL ou clique em <b>Enviar para a mesa</b>.</li>
           </ul>
         </div>
         <div class="card">
-          <h3>Peças Prontas / Arquivos .STL</h3>
-          <ul>
-            <li>Clique em <b>Malha real 3D</b> no card da peça da mesa ou carregue um arquivo <code>.stl</code> no painel esquerdo.</li>
+          <h3 id="u2t">Peças Prontas / Arquivos .STL</h3>
+          <ul id="u2l">
+            <li>Clique em <b>Malha real 3D</b> no card da peça da mesa ou clique em <b>Carregar STL no 3D</b> para abrir a janela de arquivos.</li>
             <li>Selecione arestas (<code>Shift+clique</code> para várias) ou use <b>Cadeia (Loop)</b>.</li>
             <li>Se precisar ajustar o comprimento de um corte, use <b>Recuo Início / Fim</b> com passo fino (<code>0.05</code>–<code>1.0 mm</code>).</li>
             <li>Clique em <b>Aplicar na peça (acumular)</b> e depois em <b>Gerar STL arredondado</b>.</li>
@@ -276,12 +282,145 @@
       </div>
     </section>
 
-    <footer>
+    <footer id="foot">
       OrcaFillet v1.0.1 · Desenvolvido por RickHardBR · Plugin para OrcaSlicer · <a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub" target="_blank" rel="noopener">Plugin Hub</a>
     </footer>
   </div>
 
   <script>
+    const DICT = {
+      'pt-BR': {
+        title: 'OrcaFillet — Plugin de Arredondamento 3D para OrcaSlicer',
+        topAuthor: 'OrcaSlicer Plugin · por <b>RickHardBR</b>',
+        topHub: 'Abrir Orca Cloud Plugin Hub ↗',
+        heroDesc: 'Estúdio 3D interativo (estilo Autodesk Fusion 360) com booleana exata (<code>manifold3d</code>) para arredondar e chanfrar primitivas e peças prontas diretamente dentro do OrcaSlicer.',
+        bManifold: 'manifold3d Exato',
+        bAlbum: 'Álbum STLs + Envio p/ Mesa',
+        bPerm: 'Permissões Mínimas',
+        btnWhl: 'Baixar Pacote (.whl)',
+        btnPy: 'Ver Script Único (.py)',
+        tOverview: 'Visão Geral',
+        tInstall: 'Instalação Local',
+        tUsage: 'Como Usar',
+        c1t: 'Peça na Mesa (Interface Unificada)',
+        c1p: 'Barra vertical com ícones e modo <b>Recolher</b>, painéis laterais ocultáveis (<code>«</code> / <code>»</code>), <b>Limpar seleção</b>, <b>Limpar modificações</b> com confirmação, <b>Desfazer (Ctrl+Z)</b>, <b>Reset câmera</b> e seletor de idioma (<b>PT / EN / ES</b>).',
+        c2t: 'Modo Face com Seta (estilo Fusion 360)',
+        c2p: 'Clique em uma face do Cubo/Caixa, Cilindro, Disco, Cone, Tubo, Prisma ou Pirâmide para destacar em azul e arraste a seta no sentido da peça para ajustar o raio/chanfro em tempo real.',
+        c3t: 'Malha Real (STL / Booleana Exata)',
+        c3p: 'Lê a malha real da mesa (preservando escala e ignorando volumes negativos) ou qualquer <code>.stl</code> (com janela nativa de seleção). Suporta <b>Cadeia (Loop)</b>, <b>Atrás: Não/Sim</b>, cortes acumulados e <b>recuo fino por aresta</b> (<code>0.05</code> a <code>1.0 mm</code>).',
+        c4t: 'Álbum STLs + Envio para a Mesa',
+        c4p: 'Salva cada peça gerada sem sobrescrever arquivos anteriores, exibe miniaturas 3D em cards uniformes e permite <b>enviar em lote para a mesa</b> ou excluir com segurança.',
+        specTitle: 'Ficha Técnica do Plugin',
+        mNameL: 'Nome oficial', mAuthL: 'Autor', mVerL: 'Versão atual', mLangL: 'Idiomas',
+        mDepL: 'Dependências', mDepV: '<code>numpy</code>, <code>manifold3d</code> (instaladas automaticamente pelo OrcaSlicer)',
+        mCapL: 'Capacidades', mCapV: '<code>Pages</code> (aba <b>OrcaFillet</b>), <code>Script</code>, <code>SlicingPipeline</code> (opcional)',
+        mCompL: 'Compatibilidade',
+        instTitle: 'Instalação Local no OrcaSlicer',
+        instList: '<li>Baixe <code>OrcaFillet-1.0.1-py3-none-any.whl</code> (ou <code>orca_fillet_plugin.py</code>).</li><li>Abra o <b>OrcaSlicer</b> e vá em <b>Arquivo → Plugins</b>.</li><li>Clique na seta ao lado de <b>Browse plugins</b> e escolha <b>Install local plugin</b>.</li><li>Selecione o arquivo <code>.whl</code> baixado e marque <b>Ativar</b>.</li><li>Aceite a solicitação única de permissões (somente pasta <code>Downloads\\orca_arredondados</code> e executável do OrcaSlicer).</li>',
+        instTip: '<b>Dica para o botão "Enviar para a mesa":</b> ative <b>Preferências → Geral → Permitir apenas uma instância do OrcaSlicer</b> para que a peça entre direto na janela aberta.',
+        u1t: 'Primitivas (Cubo, Cilindro, Disco, Cone, Tubo, Prisma, Pirâmide)',
+        u1l: '<li>Adicione uma primitiva na mesa do OrcaSlicer.</li><li>Abra a aba <b>OrcaFillet → Peça na Mesa</b> e clique em <b>Atualizar</b>.</li><li>Clique em <b>Primitiva</b> no card da peça, escolha <b>Aresta</b> ou <b>Face (4)</b>.</li><li>Arraste a seta azul ou ajuste o raio/chanfro e clique em <b>Aplicar</b>.</li><li>Gere o STL ou clique em <b>Enviar para a mesa</b>.</li>',
+        u2t: 'Peças Prontas / Arquivos .STL',
+        u2l: '<li>Clique em <b>Malha real 3D</b> no card da peça da mesa ou clique em <b>Carregar STL no 3D</b> para abrir a janela de arquivos.</li><li>Selecione arestas (<code>Shift+clique</code> para várias) ou use <b>Cadeia (Loop)</b>.</li><li>Se precisar ajustar o comprimento de um corte, use <b>Recuo Início / Fim</b> com passo fino (<code>0.05</code>–<code>1.0 mm</code>).</li><li>Clique em <b>Aplicar na peça (acumular)</b> e depois em <b>Gerar STL arredondado</b>.</li>',
+        foot: 'OrcaFillet v1.0.1 · Desenvolvido por RickHardBR · Plugin para OrcaSlicer · <a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub" target="_blank" rel="noopener">Plugin Hub</a>',
+      },
+      en: {
+        title: 'OrcaFillet — 3D Edge Rounding Plugin for OrcaSlicer',
+        topAuthor: 'OrcaSlicer Plugin · by <b>RickHardBR</b>',
+        topHub: 'Open Orca Cloud Plugin Hub ↗',
+        heroDesc: 'Interactive 3D studio (Autodesk Fusion 360 style) with exact booleans (<code>manifold3d</code>) to round and chamfer primitives and ready-made parts directly inside OrcaSlicer.',
+        bManifold: 'Exact manifold3d',
+        bAlbum: 'STL Album + Send to Plate',
+        bPerm: 'Minimal Permissions',
+        btnWhl: 'Download Package (.whl)',
+        btnPy: 'View Single Script (.py)',
+        tOverview: 'Overview',
+        tInstall: 'Local Install',
+        tUsage: 'How to Use',
+        c1t: 'Part on Plate (Unified Interface)',
+        c1p: 'Vertical icon toolbar with <b>Collapse</b> mode, hideable side panels (<code>«</code> / <code>»</code>), <b>Clear selection</b>, <b>Clear edits</b> with confirmation, <b>Undo (Ctrl+Z)</b>, <b>Reset camera</b>, and language switcher (<b>PT / EN / ES</b>).',
+        c2t: 'Face Mode with Arrow (Fusion 360 style)',
+        c2p: 'Click a face on a Cube/Box, Cylinder, Disk, Cone, Tube, Prism, or Pyramid to highlight it in blue and drag the inward arrow to adjust the fillet/chamfer radius in real time.',
+        c3t: 'Real Mesh (STL / Exact Booleans)',
+        c3p: 'Reads the actual mesh from the plate (preserving world scale and skipping negative volumes) or any <code>.stl</code> file (native file picker included). Supports <b>Edge Loop</b>, <b>Back edges toggle</b>, stacked cuts, and <b>fine per-edge trim</b> (<code>0.05</code> to <code>1.0 mm</code>).',
+        c4t: 'STL Album + Send to Plate',
+        c4p: 'Saves every generated part without overwriting previous files, displays uniform 3D thumbnail cards, and lets you <b>batch-send to the build plate</b> or safely delete.',
+        specTitle: 'Technical Specifications',
+        mNameL: 'Official name', mAuthL: 'Author', mVerL: 'Current version', mLangL: 'Languages',
+        mDepL: 'Dependencies', mDepV: '<code>numpy</code>, <code>manifold3d</code> (automatically installed by OrcaSlicer)',
+        mCapL: 'Capabilities', mCapV: '<code>Pages</code> (<b>OrcaFillet</b> tab), <code>Script</code>, <code>SlicingPipeline</code> (optional)',
+        mCompL: 'Compatibility',
+        instTitle: 'Local Installation in OrcaSlicer',
+        instList: '<li>Download <code>OrcaFillet-1.0.1-py3-none-any.whl</code> (or <code>orca_fillet_plugin.py</code>).</li><li>Open <b>OrcaSlicer</b> and go to <b>File → Plugins</b>.</li><li>Click the arrow next to <b>Browse plugins</b> and pick <b>Install local plugin</b>.</li><li>Select the downloaded <code>.whl</code> file and check <b>Activate</b>.</li><li>Approve the single permission prompt (only <code>Downloads\\orca_arredondados</code> and the OrcaSlicer executable).</li>',
+        instTip: '<b>Tip for "Send to Plate":</b> enable <b>Preferences → General → Allow only one OrcaSlicer instance</b> so parts load directly into the open window.',
+        u1t: 'Primitives (Cube, Cylinder, Disk, Cone, Tube, Prism, Pyramid)',
+        u1l: '<li>Add a primitive to the OrcaSlicer build plate.</li><li>Open the <b>OrcaFillet → Part on Plate</b> tab and click <b>Refresh</b>.</li><li>Click <b>Primitive</b> on the part card, choose <b>Edge</b> or <b>Face (4)</b>.</li><li>Drag the blue arrow or set the radius/chamfer and click <b>Apply</b>.</li><li>Generate the STL or click <b>Send to Plate</b>.</li>',
+        u2t: 'Ready-Made Parts / .STL Files',
+        u2l: '<li>Click <b>Real 3D Mesh</b> on a plate card or click <b>Load STL in 3D</b> to open the file picker dialog.</li><li>Select edges (<code>Shift+click</code> for multiple) or use <b>Chain (Loop)</b>.</li><li>Use <b>Start / End Trim</b> with fine steps (<code>0.05</code>–<code>1.0 mm</code>) to adjust cut length.</li><li>Click <b>Apply to part (stack)</b> and then <b>Generate rounded STL</b>.</li>',
+        foot: 'OrcaFillet v1.0.1 · Developed by RickHardBR · Plugin for OrcaSlicer · <a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub" target="_blank" rel="noopener">Plugin Hub</a>',
+      },
+      es: {
+        title: 'OrcaFillet — Plugin de Redondeo 3D para OrcaSlicer',
+        topAuthor: 'Plugin de OrcaSlicer · por <b>RickHardBR</b>',
+        topHub: 'Abrir Orca Cloud Plugin Hub ↗',
+        heroDesc: 'Estudio 3D interactivo (estilo Autodesk Fusion 360) con booleana exacta (<code>manifold3d</code>) para redondear y biselar primitivas y piezas listas directamente en OrcaSlicer.',
+        bManifold: 'manifold3d Exacto',
+        bAlbum: 'Álbum STLs + Enviar a Mesa',
+        bPerm: 'Permisos Mínimos',
+        btnWhl: 'Descargar Paquete (.whl)',
+        btnPy: 'Ver Script Único (.py)',
+        tOverview: 'Vista General',
+        tInstall: 'Instalación Local',
+        tUsage: 'Cómo Usar',
+        c1t: 'Pieza en Mesa (Interfaz Unificada)',
+        c1p: 'Barra vertical con iconos y modo <b>Contraer</b>, paneles laterales ocultables (<code>«</code> / <code>»</code>), <b>Limpiar selección</b>, <b>Limpiar cambios</b> con confirmación, <b>Deshacer (Ctrl+Z)</b>, <b>Reset cámara</b> y selector de idioma (<b>PT / EN / ES</b>).',
+        c2t: 'Modo Cara con Flecha (estilo Fusion 360)',
+        c2p: 'Haz clic en una cara de Cubo/Caja, Cilindro, Disco, Cono, Tubo, Prisma o Pirámide para resaltarla en azul y arrastra la flecha hacia la pieza para ajustar el radio/chaflán en tiempo real.',
+        c3t: 'Malla Real (STL / Booleana Exacta)',
+        c3p: 'Lee la malla real de la mesa (conservando escala y omitiendo volúmenes negativos) o cualquier <code>.stl</code> (con selector nativo). Incluye <b>Cadena (Loop)</b>, <b>Ver aristas traseras</b>, cortes acumulados y <b>recorte fino por arista</b> (<code>0.05</code> a <code>1.0 mm</code>).',
+        c4t: 'Álbum STLs + Enviar a la Mesa',
+        c4p: 'Guarda cada pieza generada sin sobrescribir archivos anteriores, muestra miniaturas 3D uniformes y permite <b>enviar en lote a la mesa</b> o eliminar de forma segura.',
+        specTitle: 'Ficha Técnica del Plugin',
+        mNameL: 'Nombre oficial', mAuthL: 'Autor', mVerL: 'Versión actual', mLangL: 'Idiomas',
+        mDepL: 'Dependencias', mDepV: '<code>numpy</code>, <code>manifold3d</code> (instaladas automáticamente por OrcaSlicer)',
+        mCapL: 'Capacidades', mCapV: '<code>Pages</code> (pestaña <b>OrcaFillet</b>), <code>Script</code>, <code>SlicingPipeline</code> (opcional)',
+        mCompL: 'Compatibilidad',
+        instTitle: 'Instalación Local en OrcaSlicer',
+        instList: '<li>Descarga <code>OrcaFillet-1.0.1-py3-none-any.whl</code> (o <code>orca_fillet_plugin.py</code>).</li><li>Abre <b>OrcaSlicer</b> y ve a <b>Archivo → Plugins</b>.</li><li>Haz clic en la flecha junto a <b>Browse plugins</b> y elige <b>Install local plugin</b>.</li><li>Selecciona el archivo <code>.whl</code> descargado y marca <b>Activar</b>.</li><li>Acepta la solicitud única de permisos (solo <code>Downloads\\orca_arredondados</code> y el ejecutable de OrcaSlicer).</li>',
+        instTip: '<b>Consejo para "Enviar a la mesa":</b> activa <b>Preferencias → General → Permitir solo una instancia de OrcaSlicer</b> para que la pieza se cargue en la ventana abierta.',
+        u1t: 'Primitivas (Cubo, Cilindro, Disco, Cono, Tubo, Prisma, Pirámide)',
+        u1l: '<li>Agrega una primitiva en la mesa de OrcaSlicer.</li><li>Abre la pestaña <b>OrcaFillet → Pieza en Mesa</b> y haz clic en <b>Actualizar</b>.</li><li>Haz clic en <b>Primitiva</b> en la tarjeta, elige <b>Arista</b> o <b>Cara (4)</b>.</li><li>Arrastra la flecha azul o ajusta el radio/chaflán y haz clic en <b>Aplicar</b>.</li><li>Genera el STL o haz clic en <b>Enviar a la mesa</b>.</li>',
+        u2t: 'Piezas Listas / Archivos .STL',
+        u2l: '<li>Haz clic en <b>Malla real 3D</b> en la tarjeta o pulsa <b>Cargar STL en 3D</b> para abrir el selector de archivos.</li><li>Selecciona aristas (<code>Shift+clic</code> para varias) o usa <b>Cadena (Loop)</b>.</li><li>Usa <b>Recorte Inicio / Fin</b> con pasos finos (<code>0.05</code>–<code>1.0 mm</code>) para ajustar el corte.</li><li>Pulsa <b>Aplicar a pieza (acumular)</b> y luego <b>Generar STL redondeado</b>.</li>',
+        foot: 'OrcaFillet v1.0.1 · Desarrollado por RickHardBR · Plugin para OrcaSlicer · <a href="https://cloud.orcaslicer.com/app/plugins/plugin-hub" target="_blank" rel="noopener">Plugin Hub</a>',
+      },
+    };
+
+    function applyLang(lang) {
+      const d = DICT[lang] || DICT['pt-BR'];
+      document.documentElement.lang = lang;
+      document.title = d.title;
+      Object.keys(d).forEach((k) => {
+        if (k === 'title') return;
+        const el = document.getElementById(k);
+        if (el) el.innerHTML = d[k];
+      });
+      try { localStorage.setItem('orcafillet_lang', lang); } catch (e) {}
+    }
+
+    const sel = document.getElementById('langSelect');
+    sel.addEventListener('change', () => applyLang(sel.value));
+    let initialLang = 'pt-BR';
+    try {
+      initialLang = localStorage.getItem('orcafillet_lang') || '';
+    } catch (e) {}
+    if (!DICT[initialLang]) {
+      const nav = (navigator.language || '').toLowerCase();
+      initialLang = nav.startsWith('pt') ? 'pt-BR' : (nav.startsWith('es') ? 'es' : 'en');
+    }
+    sel.value = initialLang;
+    applyLang(initialLang);
+
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
