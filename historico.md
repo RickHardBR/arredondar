@@ -1,5 +1,23 @@
 # Histórico de Alterações
 
+## 2026-12-24 — Ícone minimalista transparente na aba e remoção do texto "Arredondar" (`0.7.6`)
+
+### Resumo
+- **Novo ícone da barra do OrcaSlicer (`tab_icon.png`):** gerada versão minimalista com fundo transparente e recorte justo (zero sobra lateral/vertical, `256×256`), preenchendo o máximo possível do espaço da barra superior.
+- **Logo do site e do Orca Cloud preservada:** `docs/logo.png` e `logo.png` continuam como a logo oficial do mascote *Orca Rounder*.
+- **Aba sem texto:** `FilletPage.get_name()` alterado para `""` e `_tab_icon_path()` atualizado para priorizar `tab_icon.png`.
+- **Empacotamento:** `build_wheel.py` agora inclui `orcafillet/tab_icon.png` no `.whl`.
+
+### Principais arquivos alterados
+- `tab_icon.png`
+- `orca_fillet_plugin.py`
+- `build_wheel.py`
+- `dist/OrcaFillet-0.7.6-py3-none-any.whl`
+- `historico.md`
+
+### Status do build e git
+- `python build_wheel.py`: **OK** (`dist/OrcaFillet-0.7.6-py3-none-any.whl` inclui `orcafillet/tab_icon.png`).
+
 ## 2026-12-24 — Ícone transparente na aba do OrcaSlicer e limpeza da página pública (`0.7.6`)
 
 ### Resumo
