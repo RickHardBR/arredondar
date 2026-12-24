@@ -1,5 +1,18 @@
 # Histórico de Alterações
 
+## 2026-12-24 — Ícone da barra com badge colorido de alto contraste (`0.7.6`)
+
+### Resumo
+- **`tab_icon.svg` atualizado:** adicionado fundo em badge quadrado arredondado (`23×23`, `rx="5.5"`, gradiente `#14b8a6 → #0f766e`) preenchendo todo o espaço do slot, cubo branco com contorno forte (`1.9px`) e arco/setas laranja (`#f97316`/`#fb923c`), garantindo o mesmo tamanho visual e destaque do ícone do *Name Sign*.
+
+### Principais arquivos alterados
+- `tab_icon.svg`
+- `dist/OrcaFillet-0.7.6-py3-none-any.whl`
+- `historico.md`
+
+### Status do build e git
+- `python build_wheel.py`: **OK** (`dist/OrcaFillet-0.7.6-py3-none-any.whl`).
+
 ## 2026-12-24 — Primitivas abrem 100% retas e modo Face funciona em Cilindro/outras formas (`0.7.6`)
 
 ### Resumo

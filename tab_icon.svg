@@ -1,29 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
-  <!-- Cubo isométrico minimalista com aresta frontal arredondada (estilo nativo do OrcaSlicer) -->
+  <defs>
+    <linearGradient id="badgeBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14b8a6" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+  </defs>
+  <!-- Badge quadrado arredondado preenchendo todo o slot (mesmo destaque do Name Sign) -->
+  <rect x="0.5" y="0.5" width="23" height="23" rx="5.5" fill="url(#badgeBg)" />
+  <!-- Cubo isométrico branco nítido com aresta frontal arredondada -->
   <path
-    d="M12 2.2 L20.4 7.0 V16.8 L14.4 20.3 Q12 21.7 9.6 20.3 L3.6 16.8 V7.0 Z"
-    stroke="#e5e7eb"
-    stroke-width="1.8"
+    d="M12 3.8 L19.2 7.9 V16.2 L14.2 19.1 Q12 20.4 9.8 19.1 L4.8 16.2 V7.9 Z"
+    fill="rgba(255,255,255,0.12)"
+    stroke="#ffffff"
+    stroke-width="1.9"
     stroke-linejoin="round"
     stroke-linecap="round"
   />
-  <!-- Curva frontal superior arredondada -->
   <path
-    d="M3.6 7.0 L9.6 10.5 Q12 11.9 14.4 10.5 L20.4 7.0"
-    stroke="#e5e7eb"
-    stroke-width="1.8"
+    d="M4.8 7.9 L9.8 10.8 Q12 12.1 14.2 10.8 L19.2 7.9"
+    stroke="#ffffff"
+    stroke-width="1.9"
     stroke-linejoin="round"
     stroke-linecap="round"
   />
-  <!-- Arco laranja sólido de arredondamento -->
+  <!-- Arco e pontas de seta laranja de alto contraste -->
   <path
-    d="M7.6 14.6 Q12 17.8 16.4 14.6"
-    stroke="#f97316"
-    stroke-width="2.1"
+    d="M8.1 14.4 Q12 17.4 15.9 14.4"
+    stroke="#fb923c"
+    stroke-width="2.2"
     stroke-linecap="round"
   />
-  <!-- Ponta esquerda sólida -->
-  <path d="M5.6 12.6 L10.2 13.4 L7.2 16.6 Z" fill="#f97316" />
-  <!-- Ponta direita sólida -->
-  <path d="M18.4 12.6 L13.8 13.4 L16.8 16.6 Z" fill="#f97316" />
+  <path d="M6.2 12.7 L10.3 13.3 L7.6 16.2 Z" fill="#f97316" />
+  <path d="M17.8 12.7 L13.7 13.3 L16.4 16.2 Z" fill="#f97316" />
 </svg>
