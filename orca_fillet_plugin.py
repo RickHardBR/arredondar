@@ -6,7 +6,7 @@
 # name = "OrcaFillet"
 # description = "Estúdio 3D interativo (estilo Fusion 360) com booleana exata (manifold3d) para arredondar e chanfrar arestas de primitivas e peças prontas sem deformar furos ou faces."
 # author = "RickHardBR"
-# version = "1.0.0"
+# version = "1.0.1"
 # ///
 """OrcaFillet — Plugin OrcaSlicer (arquivo único autocontido) — v0.5.0."""
 
@@ -1320,6 +1320,7 @@ def load_prefs() -> Dict[str, Any]:
     "segments": 8,
     "slicing_enabled": False,
     "slicing_radius": 2.0,
+    "language": "",
   }
   p = _prefs_path()
   if p.exists():
@@ -1334,7 +1335,7 @@ def load_prefs() -> Dict[str, Any]:
 
 def save_prefs(data: Dict[str, Any]) -> Dict[str, Any]:
   cur = load_prefs()
-  for k in ("output_dir", "segments", "slicing_enabled", "slicing_radius"):
+  for k in ("output_dir", "segments", "slicing_enabled", "slicing_radius", "language"):
     if k in data:
       cur[k] = data[k]
   p = _prefs_path()
@@ -1712,6 +1713,25 @@ def handle_ui_message(data: Any) -> Dict[str, Any]:
     if msg_type == "load_ready_mesh":
       name, tris = _load_ready_mesh(payload)
       return _handle_ready_response(name, tris, float(payload.get("angle_deg", 35.0)))
+    if msg_type == "upload_stl_and_load":
+      import base64 as _b64
+
+      raw_name = str(payload.get("filename") or "importado.stl")
+      stem = _sanitize_filename(Path(raw_name).stem or "importado")
+      data_b64 = str(payload.get("data_b64") or "").strip()
+      if "," in data_b64:
+        data_b64 = data_b64.split(",", 1)[1]
+      if not data_b64:
+        raise ValueError("Arquivo STL vazio ou inválido.")
+      raw_bytes = _b64.b64decode(data_b64)
+      imp_dir = _storage_dir() / "imported_stls"
+      imp_dir.mkdir(parents=True, exist_ok=True)
+      dest = imp_dir / f"{stem}.stl"
+      dest.write_bytes(raw_bytes)
+      tris = read_stl_triangles(dest)
+      resp = _handle_ready_response(Path(raw_name).stem or stem, tris, float(payload.get("angle_deg", 35.0)))
+      resp["saved_path"] = str(dest)
+      return resp
     if msg_type == "preview_ready_mesh":
       name, tris = _load_ready_mesh(payload)
       angle = float(payload.get("angle_deg", 35.0))
@@ -1934,14 +1954,20 @@ PAGE_HTML = r"""<!DOCTYPE html>
 <body>
   <div class="header">
     <div>
-      <h1>OrcaFillet <span style="font-size:11px;color:var(--muted);font-weight:400;">v1.0.0</span></h1>
+      <h1>OrcaFillet <span style="font-size:11px;color:var(--muted);font-weight:400;">v1.0.1</span></h1>
     </div>
     <div class="tabs">
       <button class="tab-btn active" data-tab="prim" type="button">Peça na Mesa</button>
       <button class="tab-btn" data-tab="album" type="button">Álbum STLs</button>
       <button class="tab-btn" data-tab="slice" type="button">Fatiamento</button>
     </div>
+    <select id="langSelect" aria-label="Idioma / Language" style="width:auto;min-width:118px;padding:4px 8px;font-size:11.5px;margin-left:auto;">
+      <option value="pt-BR">🇧🇷 Português</option>
+      <option value="en">🇺🇸 English</option>
+      <option value="es">🇪🇸 Español</option>
+    </select>
   </div>
+  <input type="file" id="stlFilePicker" accept=".stl" style="display:none;" />
 
   <!-- ABA 1: Primitivas 3D -->
   <div id="tab-prim" class="layout">
@@ -2709,11 +2735,31 @@ PAGE_HTML = r"""<!DOCTYPE html>
   if (btnStlPrim) {
     btnStlPrim.onclick = () => {
       const p = ($('stlPathInputPrim').value || '').trim();
-      if (!p) return showStatus('statusBox', false, 'Informe o caminho de um arquivo .stl.');
+      if (!p) { $('stlFilePicker').value = ''; $('stlFilePicker').click(); return; }
       $('stlPathInput').value = p;
       readySource = 'file';
       switchTab('stl');
       post({ type: 'load_ready_mesh', source: 'file', stl_path: p, angle_deg: parseFloat($('stlAngleInput').value) || 35 });
+    };
+  }
+  const stlPicker = $('stlFilePicker');
+  if (stlPicker) {
+    stlPicker.onchange = () => {
+      const file = stlPicker.files && stlPicker.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        readySource = 'file';
+        switchTab('stl');
+        showStatus('stlStatus', true, `Carregando <b>${file.name}</b>...`);
+        post({
+          type: 'upload_stl_and_load',
+          filename: file.name,
+          data_b64: String(reader.result || ''),
+          angle_deg: parseFloat($('stlAngleInput').value) || 35,
+        });
+      };
+      reader.readAsDataURL(file);
     };
   }
 
@@ -3210,8 +3256,10 @@ PAGE_HTML = r"""<!DOCTYPE html>
   $('btnRefreshReady').onclick = () => post({ type: 'refresh_objects' });
   $('btnOpenReadyFolder').onclick = () => post({ type: 'open_folder', path: lastGeneratedPath || $('outputDirInput').value });
   $('btnInspectStl').onclick = () => {
+    const p = ($('stlPathInput').value || '').trim();
+    if (!p) { $('stlFilePicker').value = ''; $('stlFilePicker').click(); return; }
     readySource = 'file';
-    post({ type: 'load_ready_mesh', source: 'file', stl_path: $('stlPathInput').value, angle_deg: parseFloat($('stlAngleInput').value) || 35 });
+    post({ type: 'load_ready_mesh', source: 'file', stl_path: p, angle_deg: parseFloat($('stlAngleInput').value) || 35 });
   };
   let adjustStep = 0.1;
   document.querySelectorAll('#stepGroup [data-step]').forEach((btn) => {
@@ -3435,6 +3483,9 @@ PAGE_HTML = r"""<!DOCTYPE html>
           $('segmentsRange').value = msg.prefs.segments || 8; $('segmentsVal').textContent = $('segmentsRange').value;
           $('sliceEnabled').checked = !!msg.prefs.slicing_enabled;
           $('sliceRadius').value = msg.prefs.slicing_radius || 2.0;
+          const prefLang = msg.prefs.language || detectDefaultLang();
+          if ($('langSelect')) $('langSelect').value = prefLang;
+          applyLanguage(prefLang);
         }
         // Tela começa limpa até o usuário escolher uma peça ou preset
         previewTris = [];
@@ -3454,6 +3505,10 @@ PAGE_HTML = r"""<!DOCTYPE html>
         $('meshStats').textContent = `${(msg.stats || {}).triangles || 0} triângulos · ${(msg.stats || {}).volume_mm3 || 0} mm³`;
         drawScene();
       } else if (msg.type === 'ready_loaded') {
+        if (msg.saved_path) {
+          $('stlPathInput').value = msg.saved_path;
+          if ($('stlPathInputPrim')) $('stlPathInputPrim').value = msg.saved_path;
+        }
         readyBaseTris = (msg.tris || []).slice();
         readyTris = msg.tris || []; readyEdges = msg.sharp_edges || []; readySel = new Set(); readyOps = [];
         readyTrims = {}; readyActiveEdgeId = null; syncTrimInputsToActiveEdge();
@@ -3497,6 +3552,102 @@ PAGE_HTML = r"""<!DOCTYPE html>
         showStatus('stlStatus', false, `<b>Erro:</b> ${msg.message}`);
       }
     });
+  }
+
+  // i18n (pt-BR / en / es)
+  const I18N = {
+    'pt-BR': {
+      tab_prim: 'Peça na Mesa', tab_album: 'Álbum STLs', tab_slice: 'Fatiamento',
+      refresh: 'Atualizar', load_stl: 'Carregar STL no 3D',
+      edge: 'Aresta', face: 'Face (4)', loop: 'Cadeia (Loop)',
+      all: 'Todas', sel_all: 'Selecionar todas', top: 'Topo', bottom: 'Base', vertical: 'Verticais',
+      clear_sel: 'Limpar seleção', clear_mods: 'Limpar modificações', undo: 'Desfazer',
+      collapse: 'Recolher', reset_cam: 'Reset câmera',
+      clear_fields: 'Limpar campos', apply_prim: 'Aplicar nas arestas selecionadas',
+      apply_ready: 'Aplicar na peça (acumular)', gen_stl: 'Gerar STL',
+      gen_stl_ready: 'Gerar STL arredondado', open_folder: 'Abrir pasta',
+      open_folder_ready: 'Abrir pasta de saída',
+      stl_ph: 'Ex.: C:\\Downloads\\suporte.stl',
+      hint_prim: 'Arraste para girar · Scroll zoom · Clique na aresta (ou modo Face)',
+      hint_ready: 'Carregue um STL ou peça da mesa · Arraste para girar · Clique nas arestas vivas',
+    },
+    en: {
+      tab_prim: 'Part on Plate', tab_album: 'STL Album', tab_slice: 'Slicing',
+      refresh: 'Refresh', load_stl: 'Load STL in 3D',
+      edge: 'Edge', face: 'Face (4)', loop: 'Chain (Loop)',
+      all: 'All', sel_all: 'Select all', top: 'Top', bottom: 'Bottom', vertical: 'Vertical',
+      clear_sel: 'Clear selection', clear_mods: 'Clear edits', undo: 'Undo',
+      collapse: 'Collapse', reset_cam: 'Reset camera',
+      clear_fields: 'Clear fields', apply_prim: 'Apply to selected edges',
+      apply_ready: 'Apply to part (stack)', gen_stl: 'Generate STL',
+      gen_stl_ready: 'Generate rounded STL', open_folder: 'Open folder',
+      open_folder_ready: 'Open output folder',
+      stl_ph: 'E.g.: C:\\Downloads\\bracket.stl',
+      hint_prim: 'Drag to orbit · Scroll zoom · Click edge (or Face mode)',
+      hint_ready: 'Load an STL or plate part · Drag to orbit · Click sharp edges',
+    },
+    es: {
+      tab_prim: 'Pieza en Mesa', tab_album: 'Álbum STLs', tab_slice: 'Laminado',
+      refresh: 'Actualizar', load_stl: 'Cargar STL en 3D',
+      edge: 'Arista', face: 'Cara (4)', loop: 'Cadena (Loop)',
+      all: 'Todas', sel_all: 'Seleccionar todas', top: 'Tope', bottom: 'Base', vertical: 'Verticales',
+      clear_sel: 'Limpiar selección', clear_mods: 'Limpiar cambios', undo: 'Deshacer',
+      collapse: 'Contraer', reset_cam: 'Reset cámara',
+      clear_fields: 'Limpiar campos', apply_prim: 'Aplicar a aristas seleccionadas',
+      apply_ready: 'Aplicar a pieza (acumular)', gen_stl: 'Generar STL',
+      gen_stl_ready: 'Generar STL redondeado', open_folder: 'Abrir carpeta',
+      open_folder_ready: 'Abrir carpeta de salida',
+      stl_ph: 'Ej.: C:\\Downloads\\soporte.stl',
+      hint_prim: 'Arrastra para girar · Scroll zoom · Clic en arista (o modo Cara)',
+      hint_ready: 'Carga un STL o pieza de la mesa · Arrastra para girar · Clic en aristas',
+    },
+  };
+  function detectDefaultLang() {
+    const nav = (navigator.language || '').toLowerCase();
+    if (nav.startsWith('pt')) return 'pt-BR';
+    if (nav.startsWith('es')) return 'es';
+    return 'en';
+  }
+  function setLbl(sel, text) {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    const lbl = el.querySelector('.lbl');
+    if (lbl) lbl.textContent = text;
+    else el.textContent = text;
+  }
+  function applyLanguage(lang) {
+    const d = I18N[lang] || I18N['pt-BR'];
+    setLbl('.tab-btn[data-tab="prim"]', d.tab_prim);
+    setLbl('.tab-btn[data-tab="album"]', d.tab_album);
+    setLbl('.tab-btn[data-tab="slice"]', d.tab_slice);
+    setLbl('#btnRefresh', d.refresh); setLbl('#btnRefreshReady', d.refresh);
+    setLbl('#btnInspectStlPrim', d.load_stl); setLbl('#btnInspectStl', d.load_stl);
+    setLbl('#pickEdgeMode', d.edge); setLbl('#readyPickEdge', d.edge);
+    setLbl('#pickFaceMode', d.face); setLbl('#readyPickLoop', d.loop);
+    setLbl('#tab-prim [data-sel="all"]', d.all); setLbl('#readySelAll', d.sel_all);
+    setLbl('#tab-prim [data-sel="top"]', d.top); setLbl('#tab-prim [data-sel="bottom"]', d.bottom);
+    setLbl('#tab-prim [data-sel="vertical"]', d.vertical);
+    setLbl('#tab-prim [data-sel="clear"]', d.clear_sel); setLbl('#readySelClear', d.clear_sel);
+    setLbl('#btnClearAllMods', d.clear_mods); setLbl('#btnClearReadyAllMods', d.clear_mods);
+    setLbl('#btnUndoPrim', d.undo); setLbl('#btnUndoReady', d.undo);
+    setLbl('#btnMinVertToolbar', d.collapse); setLbl('#btnMinReadyVertToolbar', d.collapse);
+    const rc1 = document.querySelector('#btnResetCam span'); if (rc1) rc1.textContent = d.reset_cam;
+    const rc2 = document.querySelector('#readyResetCam span'); if (rc2) rc2.textContent = d.reset_cam;
+    setLbl('#btnClearPieceFields', d.clear_fields);
+    setLbl('#btnApplyRule', d.apply_prim); setLbl('#btnPreviewReady', d.apply_ready);
+    setLbl('#btnGenerate', d.gen_stl); setLbl('#btnBevelStl', d.gen_stl_ready);
+    setLbl('#btnOpenFolder', d.open_folder); setLbl('#btnOpenReadyFolder', d.open_folder_ready);
+    if ($('stlPathInputPrim')) $('stlPathInputPrim').placeholder = d.stl_ph;
+    if ($('stlPathInput')) $('stlPathInput').placeholder = d.stl_ph;
+    if ($('hoverLabel')) $('hoverLabel').textContent = d.hint_prim;
+    if ($('readyHoverLabel')) $('readyHoverLabel').textContent = d.hint_ready;
+  }
+  if ($('langSelect')) {
+    $('langSelect').onchange = () => {
+      const lang = $('langSelect').value;
+      applyLanguage(lang);
+      post({ type: 'save_prefs', language: lang });
+    };
   }
 
   renderRules(); drawScene(); post({ type: 'init' });

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 DIST_DIR = ROOT / "dist"
 PKG_NAME = "orcafillet"
 DIST_NAME = "OrcaFillet"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def _sha256_b64(data: bytes) -> str:
@@ -42,6 +42,8 @@ def build_wheel() -> Path:
     f"Version: {VERSION}\n"
     f"Summary: OrcaFillet — Estúdio 3D interativo (estilo Fusion 360) para arredondar e chanfrar arestas de primitivas e peças prontas no OrcaSlicer.\n"
     f"Author: RickHardBR\n"
+    f"Project-URL: Homepage, https://orcafillet.vercel.app/\n"
+    f"Project-URL: Repository, https://github.com/RickHardBR/arredondar\n"
     f"Requires-Python: >=3.10\n"
     f"Requires-Dist: numpy\n"
     f"Requires-Dist: manifold3d\n"

@@ -313,14 +313,34 @@ class TestSTLAndHelpers(unittest.TestCase):
       self.assertTrue(Path(resp_bevel["path"]).exists())
 
   def test_save_and_load_prefs_roundtrip(self):
-    resp = handle_ui_message({"type": "save_prefs", "slicing_enabled": True, "slicing_radius": 2.5, "segments": 10})
+    resp = handle_ui_message({"type": "save_prefs", "slicing_enabled": True, "slicing_radius": 2.5, "segments": 10, "language": "en"})
     self.assertTrue(resp["ok"])
     loaded = handle_ui_message({"type": "load_prefs"})
     self.assertTrue(loaded["prefs"]["slicing_enabled"])
     self.assertEqual(loaded["prefs"]["slicing_radius"], 2.5)
     self.assertEqual(loaded["prefs"]["segments"], 10)
+    self.assertEqual(loaded["prefs"]["language"], "en")
     # Restaura padrão desativado
-    handle_ui_message({"type": "save_prefs", "slicing_enabled": False, "slicing_radius": 2.0, "segments": 8})
+    handle_ui_message({"type": "save_prefs", "slicing_enabled": False, "slicing_radius": 2.0, "segments": 8, "language": ""})
+
+  def test_upload_stl_and_load_sets_saved_path(self):
+    import base64
+
+    tris = generate_rounded_box(20, 20, 20, radius=0.0)
+    with tempfile.TemporaryDirectory() as tmp:
+      stl_file = Path(tmp) / "upload_teste.stl"
+      write_binary_stl(stl_file, tris)
+      b64 = base64.b64encode(stl_file.read_bytes()).decode("ascii")
+      resp = handle_ui_message({
+        "type": "upload_stl_and_load",
+        "filename": "upload_teste.stl",
+        "data_b64": f"data:application/octet-stream;base64,{b64}",
+        "angle_deg": 35,
+      })
+      self.assertTrue(resp["ok"])
+      self.assertEqual(resp["type"], "ready_loaded")
+      self.assertEqual(resp["total_sharp"], 12)
+      self.assertTrue(Path(resp["saved_path"]).is_file())
 
   def test_ready_mesh_edge_loops_and_fillet_workflow(self):
     tris = generate_rounded_box(20, 20, 20, radius=0.0)
@@ -380,7 +400,7 @@ class TestSTLAndHelpers(unittest.TestCase):
     self.assertTrue(page.is_file())
     text = page.read_text(encoding="utf-8")
     self.assertIn("OrcaFillet", text)
-    self.assertIn("1.0.0", text)
+    self.assertIn("1.0.1", text)
 
   def test_album_unique_paths_list_and_delete(self):
     from orca_fillet_plugin import _unique_stl_path
