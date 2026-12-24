@@ -1,5 +1,21 @@
 # Histórico de Alterações
 
+## 2026-12-24 — Ícone vetorial SVG nítido na barra do OrcaSlicer (`0.7.6`)
+
+### Resumo
+- **Novo `tab_icon.svg` (vetorial 24×24):** substitui o PNG rasterizado na barra superior do OrcaSlicer por um SVG nítido no estilo nativo do fatiador — cubo isométrico branco (`stroke #e5e7eb`) com aresta frontal arredondada e **arco/setas laranja sólidas (`#f97316`)**, legível mesmo em 18–20 px.
+- `_tab_icon_path()` passa a priorizar `tab_icon.svg`, e `build_wheel.py` empacota `orcafillet/tab_icon.svg` no `.whl`.
+
+### Principais arquivos alterados
+- `tab_icon.svg`
+- `orca_fillet_plugin.py`
+- `build_wheel.py`
+- `dist/OrcaFillet-0.7.6-py3-none-any.whl`
+- `historico.md`
+
+### Status do build e git
+- `python build_wheel.py`: **OK** (`dist/OrcaFillet-0.7.6-py3-none-any.whl` inclui `orcafillet/tab_icon.svg`).
+
 ## 2026-12-24 — Ícone minimalista transparente na aba e remoção do texto "Arredondar" (`0.7.6`)
 
 ### Resumo

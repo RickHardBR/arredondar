@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
+  <!-- Cubo isométrico minimalista com aresta frontal arredondada (estilo nativo do OrcaSlicer) -->
+  <path
+    d="M12 2.2 L20.4 7.0 V16.8 L14.4 20.3 Q12 21.7 9.6 20.3 L3.6 16.8 V7.0 Z"
+    stroke="#e5e7eb"
+    stroke-width="1.8"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
+  <!-- Curva frontal superior arredondada -->
+  <path
+    d="M3.6 7.0 L9.6 10.5 Q12 11.9 14.4 10.5 L20.4 7.0"
+    stroke="#e5e7eb"
+    stroke-width="1.8"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
+  <!-- Arco laranja sólido de arredondamento -->
+  <path
+    d="M7.6 14.6 Q12 17.8 16.4 14.6"
+    stroke="#f97316"
+    stroke-width="2.1"
+    stroke-linecap="round"
+  />
+  <!-- Ponta esquerda sólida -->
+  <path d="M5.6 12.6 L10.2 13.4 L7.2 16.6 Z" fill="#f97316" />
+  <!-- Ponta direita sólida -->
+  <path d="M18.4 12.6 L13.8 13.4 L16.8 16.6 Z" fill="#f97316" />
+</svg>

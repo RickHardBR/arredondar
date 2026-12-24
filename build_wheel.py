@@ -33,6 +33,7 @@ def build_wheel() -> Path:
   icon_svg = (ROOT / "icon.svg").read_bytes() if (ROOT / "icon.svg").exists() else b""
   logo_png = (ROOT / "logo.png").read_bytes() if (ROOT / "logo.png").exists() else b""
   tab_icon_png = (ROOT / "tab_icon.png").read_bytes() if (ROOT / "tab_icon.png").exists() else b""
+  tab_icon_svg = (ROOT / "tab_icon.svg").read_bytes() if (ROOT / "tab_icon.svg").exists() else b""
   readme = (ROOT / "README.md").read_bytes() if (ROOT / "README.md").exists() else b""
 
   metadata = (
@@ -81,6 +82,8 @@ def build_wheel() -> Path:
     files[f"{PKG_NAME}/logo.png"] = logo_png
   if tab_icon_png:
     files[f"{PKG_NAME}/tab_icon.png"] = tab_icon_png
+  if tab_icon_svg:
+    files[f"{PKG_NAME}/tab_icon.svg"] = tab_icon_svg
 
   record_lines = []
   with zipfile.ZipFile(whl_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:

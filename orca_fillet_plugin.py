@@ -3484,7 +3484,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
 if HAS_ORCA:
   def _tab_icon_path() -> str:
     base_dir = Path(__file__).resolve().parent
-    for candidate in (base_dir / "tab_icon.png", base_dir / "logo.png", base_dir / "docs" / "logo.png", base_dir / "icon.svg"):
+    for candidate in (base_dir / "tab_icon.svg", base_dir / "tab_icon.png", base_dir / "logo.png", base_dir / "docs" / "logo.png", base_dir / "icon.svg"):
       if candidate.is_file():
         return str(candidate)
     return ""
