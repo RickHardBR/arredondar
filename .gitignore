@@ -7,6 +7,7 @@ __pycache__/
 
 # Estado local / preferências de teste do plugin
 .plugin_state/
+historico.md
 
 # Logs e arquivos temporários
 *.log
