@@ -1,5 +1,20 @@
 # Histórico de Alterações
 
+## 2026-12-24 — Primitivas abrem 100% retas e modo Face funciona em Cilindro/outras formas (`0.7.6`)
+
+### Resumo
+- **Sem arredondamento automático ao abrir:** removido o bloco em `updatePrimitiveFields()` que preenchia `edgeConfig` automaticamente no topo (`3 mm` no cubo, `2.5 mm` nas demais formas). Além disso, clicar em uma nova peça em `Peças na mesa` agora zera `edgeConfig`, `selectedFace` e `selectedEdges`, garantindo que toda primitiva nova abra **100% reta**.
+- **Modo `Face` em Cilindro, Disco, Cone, Tubo, Prisma e Pirâmide:** criado `primitiveFacesData()` generalizando a seleção/destaque azul + seta de arraste para dentro nas faces **topo** e **base** de todas as primitivas (antes só funcionava em `box`).
+
+### Principais arquivos alterados
+- `orca_fillet_plugin.py`
+- `dist/OrcaFillet-0.7.6-py3-none-any.whl`
+- `historico.md`
+
+### Status dos testes, build e git
+- `python -m unittest discover -s tests -v`: **27 testes executados, 27 OK** (`0.701s`, Python 3.12.6).
+- `python build_wheel.py`: **OK** (`dist/OrcaFillet-0.7.6-py3-none-any.whl`).
+
 ## 2026-12-24 — Ícone vetorial SVG nítido na barra do OrcaSlicer (`0.7.6`)
 
 ### Resumo

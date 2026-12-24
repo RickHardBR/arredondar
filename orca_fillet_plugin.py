@@ -2376,8 +2376,34 @@ PAGE_HTML = r"""<!DOCTYPE html>
     ];
   }
 
+  function primitiveFacesData() {
+    const { p, w, d, h, topD, sides, topScale } = getDims();
+    if (p === 'box') return boxFacesData();
+    const n = (p === 'prism') ? Math.max(3, Math.min(32, sides)) : (p === 'pyramid' ? 4 : 36);
+    const faces = [];
+    const ringPts = (rx, ry, z, count) => {
+      const pts = [];
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2 + (p === 'pyramid' ? Math.PI / 4 : 0);
+        pts.push([Math.cos(a) * rx, Math.sin(a) * ry, z]);
+      }
+      return pts;
+    };
+    const rbx = w * 0.5, rby = (p === 'pyramid' ? d * 0.5 : w * 0.5);
+    const hasTop = (p === 'cone') ? topD > 0.2 : (p === 'pyramid' ? topScale > 0.05 : true);
+    if (hasTop) {
+      const rtx = (p === 'cone') ? topD * 0.5 : (p === 'pyramid' ? rbx * topScale : rbx);
+      const rty = (p === 'cone') ? topD * 0.5 : (p === 'pyramid' ? rby * topScale : rby);
+      const tEdges = (p === 'tube') ? ['top_outer', 'top_inner'] : ['top'];
+      faces.push({ id: 'top', edges: tEdges, pts: ringPts(rtx, rty, h, n), normal: [0, 0, 1] });
+    }
+    const bEdges = (p === 'tube') ? ['bottom_outer', 'bottom_inner'] : ['bottom'];
+    faces.push({ id: 'bottom', edges: bEdges, pts: ringPts(rbx, rby, 0, n), normal: [0, 0, -1] });
+    return faces;
+  }
+
   function faceEdgesFromClick(mx, my, cx, cy, scale) {
-    const faces = boxFacesData();
+    const faces = primitiveFacesData();
     let best = null, bestDepth = Infinity;
     faces.forEach((f) => {
       const p2 = f.pts.map((pt) => projectPoint(pt[0], pt[1], pt[2], cx, cy, scale));
@@ -2447,8 +2473,8 @@ PAGE_HTML = r"""<!DOCTYPE html>
 
     // Destaque azul + seta de arraste estilo Fusion 360 quando uma face está selecionada
     arrowHandle = null;
-    if (selectedFace && getDims().p === 'box' && pickMode === 'face') {
-      const f = boxFacesData().find((item) => item.id === selectedFace.id);
+    if (selectedFace && pickMode === 'face') {
+      const f = primitiveFacesData().find((item) => item.id === selectedFace.id);
       if (f) {
         const p2 = f.pts.map((pt) => projectPoint(pt[0], pt[1], pt[2], cx, cy, scale));
         ctx.save();
@@ -2616,11 +2642,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
       : (p === 'tube' ? new Set(['top_outer','top_inner','bottom_outer','bottom_inner']) : new Set(['top','bottom']));
     Object.keys(edgeConfig).forEach((k) => { if (!valid.has(k)) delete edgeConfig[k]; });
     selectedEdges.forEach((k) => { if (!valid.has(k)) selectedEdges.delete(k); });
-    if (!Object.keys(edgeConfig).length) {
-      if (p === 'tube') edgeConfig = { top_outer: { style: 'fillet', radius: 2.0 }, top_inner: { style: 'chamfer', radius: 1.0 } };
-      else if (p === 'box') edgeConfig = { t_ny: { style: 'fillet', radius: 3 }, t_py: { style: 'fillet', radius: 3 }, t_px: { style: 'fillet', radius: 3 }, t_nx: { style: 'fillet', radius: 3 } };
-      else edgeConfig = { top: { style: 'fillet', radius: 2.5 } };
-    }
+    selectedFace = null;
     renderRules(); drawScene(); requestPreview();
   }
 
@@ -2763,7 +2785,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
   canvas.addEventListener('click', (e) => {
     if (dragMoved) return;
     const rect = canvas.getBoundingClientRect(), mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    if (pickMode === 'face' && getDims().p === 'box') {
+    if (pickMode === 'face') {
       const maxDim = Math.max(getDims().w, getDims().d, getDims().h, 10);
       const scale = (Math.min(rect.width, rect.height) * 0.52 * camZoom) / maxDim;
       const f = faceEdgesFromClick(mx, my, rect.width * 0.5 + camPanX, rect.height * 0.52 + camPanY, scale);
@@ -2771,8 +2793,8 @@ PAGE_HTML = r"""<!DOCTYPE html>
         selectedFace = f;
         selectedEdges = new Set(f.edges);
         renderRules(); drawScene();
+        return;
       }
-      return;
     }
     selectedFace = null;
     const hit = pickEdgeAt(mx, my);
@@ -3110,6 +3132,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
         ev.stopPropagation();
         $('nameInput').value = obj.name; $('primitiveSelect').value = obj.primitive;
         $('widthInput').value = obj.width; $('depthInput').value = obj.depth; $('heightInput').value = obj.height;
+        edgeConfig = {}; selectedFace = null; selectedEdges.clear();
         updatePrimitiveFields();
         switchTab('prim');
       };
@@ -3394,12 +3417,14 @@ PAGE_HTML = r"""<!DOCTYPE html>
               document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active')); el.classList.add('active');
               $('nameInput').value = obj.name; $('primitiveSelect').value = obj.primitive;
               $('widthInput').value = obj.width; $('depthInput').value = obj.depth; $('heightInput').value = obj.height;
+              edgeConfig = {}; selectedFace = null; selectedEdges.clear();
               updatePrimitiveFields();
             };
             el.onclick = () => {
               document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active')); el.classList.add('active');
               $('nameInput').value = obj.name; $('primitiveSelect').value = obj.primitive;
               $('widthInput').value = obj.width; $('depthInput').value = obj.depth; $('heightInput').value = obj.height;
+              edgeConfig = {}; selectedFace = null; selectedEdges.clear();
               updatePrimitiveFields();
             };
             wrap.appendChild(el);
