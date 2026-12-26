@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent
 DIST_DIR = ROOT / "dist"
 PKG_NAME = "orcafillet"
 DIST_NAME = "OrcaFillet"
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 
 def _sha256_b64(data: bytes) -> str:

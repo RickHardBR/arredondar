@@ -6,7 +6,7 @@
 # name = "OrcaFillet"
 # description = "Estúdio 3D interativo (estilo Fusion 360) com booleana exata (manifold3d) para arredondar e chanfrar arestas de primitivas e peças prontas sem deformar furos ou faces."
 # author = "RickHardBR"
-# version = "1.0.1"
+# version = "1.1.0"
 # ///
 """OrcaFillet — Plugin OrcaSlicer (arquivo único autocontido) — v0.5.0."""
 
@@ -1538,6 +1538,94 @@ def _extract_bbox_size(obj: Any) -> Optional[Tuple[float, float, float]]:
   return (max(0.0, max_x - min_x), max(0.0, max_y - min_y), max(0.0, max_z - min_z)) if found else None
 
 
+def _detect_plate_info() -> Tuple[Optional[int], List[Dict[str, Any]]]:
+  """Lê o índice da mesa ativa em `model.current_plate_index` (API real do OrcaSlicer)."""
+  active_plate: Optional[int] = None
+  if not HAS_ORCA:
+    return active_plate, []
+  try:
+    model = orca.host.model() if hasattr(orca.host, "model") else None
+  except Exception:
+    model = None
+  if model is not None:
+    for attr in ("current_plate_index", "active_plate_index", "cur_plate_idx"):
+      val = getattr(model, attr, None)
+      if val is None:
+        continue
+      try:
+        res = val() if callable(val) else val
+        if isinstance(res, int) and res >= 0:
+          active_plate = res
+          break
+      except Exception:
+        pass
+  return active_plate, []
+
+
+def _get_object_xy_offset(obj: Any) -> Optional[Tuple[float, float]]:
+  """Obtém o offset (X, Y) em mm da primeira instância do objeto."""
+  try:
+    inst_attr = getattr(obj, "instances", None)
+    instances = inst_attr() if callable(inst_attr) else (inst_attr or [])
+    if not instances:
+      return None
+    inst0 = instances[0]
+    off_attr = getattr(inst0, "offset", None)
+    off = off_attr() if callable(off_attr) else off_attr
+    if off is not None and len(off) >= 2:
+      return (float(off[0]), float(off[1]))
+  except Exception:
+    pass
+  return None
+
+
+def _assign_plate_indices_by_offset(offsets: List[Optional[Tuple[float, float]]]) -> Tuple[List[Optional[int]], List[Dict[str, Any]]]:
+  """Agrupa peças por mesa usando as coordenadas (X, Y) das instâncias na área de impressão."""
+  valid = [(i, off) for i, off in enumerate(offsets) if off is not None]
+  if not valid:
+    return [None] * len(offsets), []
+  # Agrupa em blocos onde os centros pertencem à mesma mesa (limite prático de 260 mm por mesa).
+  # Ordena por faixa de Y (linhas de mesas de 300 mm) e depois X.
+  valid.sort(key=lambda item: (round(item[1][1] / 300.0), item[1][0]))
+  clusters: List[Dict[str, Any]] = []
+  assigned: List[Optional[int]] = [None] * len(offsets)
+  for idx, (ox, oy) in valid:
+    placed = False
+    for c_idx, cl in enumerate(clusters):
+      nx_min = min(cl["min_x"], ox)
+      nx_max = max(cl["max_x"], ox)
+      ny_min = min(cl["min_y"], oy)
+      ny_max = max(cl["max_y"], oy)
+      if (nx_max - nx_min) <= 255.0 and (ny_max - ny_min) <= 255.0:
+        cl["min_x"], cl["max_x"], cl["min_y"], cl["max_y"] = nx_min, nx_max, ny_min, ny_max
+        assigned[idx] = c_idx
+        placed = True
+        break
+    if not placed:
+      c_idx = len(clusters)
+      clusters.append({"min_x": ox, "max_x": ox, "min_y": oy, "max_y": oy})
+      assigned[idx] = c_idx
+  # Reordena mesas na leitura natural: linha Y (topo->baixo ou baixo->cima) e coluna X (esquerda->direita)
+  order = sorted(range(len(clusters)), key=lambda ci: (round(((clusters[ci]["min_y"] + clusters[ci]["max_y"]) * 0.5) / 300.0), (clusters[ci]["min_x"] + clusters[ci]["max_x"]) * 0.5))
+  remap = {old: new for new, old in enumerate(order)}
+  assigned = [remap[a] if a is not None else None for a in assigned]
+  plates = [{"index": new_idx, "name": f"Mesa {new_idx + 1}"} for new_idx in range(len(order))]
+  return assigned, plates
+
+
+def get_plates_meta(plate_list: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+  active_plate, _ = _detect_plate_info()
+  if plate_list is None:
+    objs = list_plate_objects()
+    seen = sorted({int(o["plate_index"]) for o in objs if isinstance(o.get("plate_index"), int)})
+    plate_list = [{"index": idx, "name": f"Mesa {idx + 1}"} for idx in seen]
+  return {
+    "active_plate": active_plate,
+    "plates": plate_list,
+    "has_plate_info": bool(plate_list or active_plate is not None),
+  }
+
+
 def list_plate_objects() -> List[Dict[str, Any]]:
   if not HAS_ORCA:
     return []
@@ -1547,13 +1635,23 @@ def list_plate_objects() -> List[Dict[str, Any]]:
     raw_objects = objs_attr() if callable(objs_attr) else (objs_attr or [])
   except Exception:
     return []
+  offsets = [_get_object_xy_offset(obj) for obj in raw_objects]
+  plate_indices, _plates = _assign_plate_indices_by_offset(offsets)
   items: List[Dict[str, Any]] = []
   for idx, obj in enumerate(raw_objects):
     name_attr = getattr(obj, "name", None)
     name = name_attr() if callable(name_attr) else (name_attr or f"Objeto {idx + 1}")
     size = _extract_bbox_size(obj) or (20.0, 20.0, 20.0)
     sx, sy, sz = (round(size[0], 2), round(size[1], 2), round(size[2], 2))
-    items.append({"index": idx, "name": str(name), "width": sx, "depth": sy, "height": sz, "primitive": detect_primitive_type(str(name), sx, sy, sz)})
+    items.append({
+      "index": idx,
+      "name": str(name),
+      "width": sx,
+      "depth": sy,
+      "height": sz,
+      "primitive": detect_primitive_type(str(name), sx, sy, sz),
+      "plate_index": plate_indices[idx] if idx < len(plate_indices) else None,
+    })
   return items
 
 
@@ -1623,7 +1721,7 @@ def _load_ready_mesh(payload: Dict[str, Any]) -> Tuple[str, List[Tri]]:
 def _handle_ready_response(name: str, tris: List[Tri], angle_deg: float) -> Dict[str, Any]:
   sharp = detect_sharp_edges(tris, angle_deg=angle_deg)
   loops = group_edge_loops(sharp)
-  max_preview_tris = 30000
+  max_preview_tris = 80000
   too_large = len(tris) > max_preview_tris
   preview_tris = tris[:max_preview_tris] if too_large else tris
   for e in sharp:
@@ -1685,12 +1783,17 @@ def handle_ui_message(data: Any) -> Dict[str, Any]:
       return {
         "type": "init_data",
         "objects": list_plate_objects(),
+        "plates_meta": get_plates_meta(),
         "default_output_dir": prefs["output_dir"],
         "prefs": prefs,
         "has_orca": HAS_ORCA,
       }
     if msg_type == "refresh_objects":
-      return {"type": "objects_data", "objects": list_plate_objects()}
+      return {
+        "type": "objects_data",
+        "objects": list_plate_objects(),
+        "plates_meta": get_plates_meta(),
+      }
     if msg_type == "load_prefs":
       return {"type": "prefs_data", "prefs": load_prefs()}
     if msg_type == "save_prefs":
@@ -1753,7 +1856,7 @@ def handle_ui_message(data: Any) -> Dict[str, Any]:
         te = float(payload.get("trim_end", 0.0))
         new_tris = boolean_round_mesh_edges(tris, selected, distance=dist, style=style, segments=segs, extend_ends=ext, trim_start=ts, trim_end=te)
         mod_count = len(selected)
-      max_preview_tris = 30000
+      max_preview_tris = 80000
       return {
         "type": "ready_preview_data",
         "ok": True,
@@ -1882,11 +1985,11 @@ PAGE_HTML = r"""<!DOCTYPE html>
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px; display: flex; flex-direction: column; overflow: hidden; }
   .scroll { overflow-y: auto; flex: 1; padding-right: 2px; }
   .card-title { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 7px; display: flex; justify-content: space-between; align-items: center; }
-  .obj-item { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; margin-bottom: 6px; cursor: pointer; }
+  .obj-item { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; margin-bottom: 6px; cursor: pointer; min-width: 0; overflow: hidden; }
   .obj-item:hover { border-color: var(--accent); }
   .obj-item.active { border-color: var(--accent-bright); background: rgba(0, 174, 155, 0.14); }
-  .obj-name { font-weight: 600; }
-  .obj-meta { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .obj-name { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; line-height: 1.25; }
+  .obj-meta { font-size: 10.5px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
   .viewport-card { padding: 0; position: relative; background: #141518; }
   canvas { width: 100%; height: 100%; display: block; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
@@ -1954,7 +2057,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
 <body>
   <div class="header">
     <div>
-      <h1>OrcaFillet <span style="font-size:11px;color:var(--muted);font-weight:400;">v1.0.1</span></h1>
+      <h1>OrcaFillet <span style="font-size:11px;color:var(--muted);font-weight:400;">v1.1.0</span></h1>
     </div>
     <div class="tabs">
       <button class="tab-btn active" data-tab="prim" type="button">Peça na Mesa</button>
@@ -1980,6 +2083,11 @@ PAGE_HTML = r"""<!DOCTYPE html>
           <button class="btn-sec" id="btnRefresh" type="button">Atualizar</button>
           <button class="panel-collapse-btn" id="btnHideLeftPanel" type="button" title="Ocultar painel Peças na mesa">«</button>
         </span>
+      </div>
+      <div class="field" style="margin-bottom:6px;">
+        <select id="plateFilterSelect" title="Filtrar peças por mesa" style="width:100%;font-size:11px;padding:4px 6px;">
+          <option value="all">Todas as mesas</option>
+        </select>
       </div>
       <div class="scroll" id="objList"><div class="obj-meta">Clique em <b>Atualizar</b> para ler as peças da mesa.</div></div>
       <div class="divider"></div>
@@ -2035,6 +2143,10 @@ PAGE_HTML = r"""<!DOCTYPE html>
         <button class="pill-btn danger-outline" id="btnClearAllMods" type="button" title="Apagar todas as modificações e voltar ao original">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/><line x1="6.8" y1="7" x2="6.8" y2="10.5"/><line x1="9.2" y1="7" x2="9.2" y2="10.5"/></svg>
           <span class="lbl">Limpar modificações</span>
+        </button>
+        <button class="pill-btn danger-outline" id="btnClearPrimWorkspace" type="button" title="Limpar área de trabalho e deixar a tela vazia">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><line x1="5.5" y1="5.5" x2="10.5" y2="10.5"/><line x1="10.5" y1="5.5" x2="5.5" y2="10.5"/></svg>
+          <span class="lbl">Limpar área de trabalho</span>
         </button>
         <div class="v-sep"></div>
         <button class="pill-btn" id="btnUndoPrim" type="button" title="Desfazer (Ctrl+Z)">
@@ -2132,6 +2244,11 @@ PAGE_HTML = r"""<!DOCTYPE html>
       <button class="btn-sec" id="btnInspectStl" type="button" style="width:100%;margin-bottom:8px;">Carregar STL no 3D</button>
       <div class="divider"></div>
       <div class="card-title"><span>Da mesa do OrcaSlicer</span><button class="btn-sec" id="btnRefreshReady" type="button">Atualizar</button></div>
+      <div class="field" style="margin-bottom:6px;">
+        <select id="readyPlateFilterSelect" title="Filtrar peças por mesa" style="width:100%;font-size:11px;padding:4px 6px;">
+          <option value="all">Todas as mesas</option>
+        </select>
+      </div>
       <div class="scroll" id="readyObjList"><div class="obj-meta">Clique em <b>Atualizar</b> para listar peças da mesa.</div></div>
     </div>
 
@@ -2145,6 +2262,10 @@ PAGE_HTML = r"""<!DOCTYPE html>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="2.5" y1="13.5" x2="13.5" y2="2.5"/><circle cx="2.5" cy="13.5" r="1.4" fill="currentColor"/><circle cx="13.5" cy="2.5" r="1.4" fill="currentColor"/></svg>
           <span class="lbl">Aresta</span>
         </button>
+        <button class="pill-btn" id="readyPickFace" type="button" title="Modo de seleção: Face (seleciona arestas da face)">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><polygon points="8,1.8 14,5 14,11 8,14.2 2,11 2,5"/><polygon points="8,1.8 14,5 8,8.2 2,5" fill="currentColor" opacity="0.35"/></svg>
+          <span class="lbl">Face</span>
+        </button>
         <button class="pill-btn" id="readyPickLoop" type="button" title="Modo de seleção: Cadeia (Loop)">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5L3 8.5a2.8 2.8 0 0 1 4-4L8.5 6"/><path d="M11 5.5l2 2a2.8 2.8 0 0 1-4 4L7.5 10"/><line x1="6.5" y1="9.5" x2="9.5" y2="6.5"/></svg>
           <span class="lbl">Cadeia (Loop)</span>
@@ -2154,6 +2275,19 @@ PAGE_HTML = r"""<!DOCTYPE html>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><line x1="2.5" y1="8" x2="13.5" y2="8" stroke-dasharray="2 1.5"/><line x1="8" y1="2.5" x2="8" y2="13.5" stroke-dasharray="2 1.5"/></svg>
           <span class="lbl">Selecionar todas</span>
         </button>
+        <button class="pill-btn" id="readySelTop" type="button" title="Selecionar arestas do topo">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="2.5" y1="3.5" x2="13.5" y2="3.5" stroke-width="2.2"/><path d="M8 12.5V6.5M5.5 8.8L8 6.3l2.5 2.5"/></svg>
+          <span class="lbl">Topo</span>
+        </button>
+        <button class="pill-btn" id="readySelBottom" type="button" title="Selecionar arestas da base">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="2.5" y1="12.5" x2="13.5" y2="12.5" stroke-width="2.2"/><path d="M8 3.5v6M5.5 7.2L8 9.7l2.5-2.5"/></svg>
+          <span class="lbl">Base</span>
+        </button>
+        <button class="pill-btn" id="readySelVertical" type="button" title="Selecionar arestas verticais">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="2.5" x2="4" y2="13.5"/><line x1="8" y1="2.5" x2="8" y2="13.5" opacity="0.45"/><line x1="12" y1="2.5" x2="12" y2="13.5"/></svg>
+          <span class="lbl">Verticais</span>
+        </button>
+        <div class="v-sep"></div>
         <button class="pill-btn" id="readySelClear" type="button" title="Limpar seleção atual (mantém modificações)">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5" stroke-dasharray="2.5 2"/><line x1="5.5" y1="5.5" x2="10.5" y2="10.5"/><line x1="10.5" y1="5.5" x2="5.5" y2="10.5"/></svg>
           <span class="lbl">Limpar seleção</span>
@@ -2161,6 +2295,10 @@ PAGE_HTML = r"""<!DOCTYPE html>
         <button class="pill-btn danger-outline" id="btnClearReadyAllMods" type="button" title="Apagar todas as modificações e voltar ao original">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/><line x1="6.8" y1="7" x2="6.8" y2="10.5"/><line x1="9.2" y1="7" x2="9.2" y2="10.5"/></svg>
           <span class="lbl">Limpar modificações</span>
+        </button>
+        <button class="pill-btn danger-outline" id="btnClearReadyWorkspace" type="button" title="Limpar área de trabalho e deixar a tela vazia">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><line x1="5.5" y1="5.5" x2="10.5" y2="10.5"/><line x1="10.5" y1="5.5" x2="5.5" y2="10.5"/></svg>
+          <span class="lbl">Limpar área de trabalho</span>
         </button>
         <div class="v-sep"></div>
         <button class="pill-btn" id="btnUndoReady" type="button" title="Desfazer (Ctrl+Z)">
@@ -2459,6 +2597,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const W = rect.width, H = rect.height;
     ctx.fillStyle = '#141518'; ctx.fillRect(0, 0, W, H);
+    if (primWorkspaceCleared) { projectedEdges = []; projectedFaces = []; faceArrowHit = null; return; }
 
     const { w, d, h } = getDims();
     const maxDim = Math.max(w, d, h, 10);
@@ -2897,6 +3036,21 @@ PAGE_HTML = r"""<!DOCTYPE html>
     requestPreview();
     showStatus('statusBox', true, 'Modificações removidas. Item restaurado ao estado original.');
   };
+  $('btnClearPrimWorkspace').onclick = () => {
+    primWorkspaceCleared = true;
+    previewTris = [];
+    edgeConfig = {};
+    selectedFace = null;
+    selectedEdges.clear();
+    projectedEdges = [];
+    projectedFaces = [];
+    faceArrowHit = null;
+    document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active'));
+    $('meshStats').textContent = '0 triângulos';
+    renderRules();
+    drawScene();
+    showStatus('statusBox', true, 'Área de trabalho limpa.');
+  };
   $('btnMinVertToolbar').onclick = () => {
     const tb = $('primVertToolbar');
     const isMin = tb.classList.toggle('minimized');
@@ -2933,13 +3087,37 @@ PAGE_HTML = r"""<!DOCTYPE html>
   $('btnHideReadyRightPanel').onclick = () => { $('tab-stl').classList.add('hide-right'); drawReadyScene(); };
   $('btnShowReadyRightPanel').onclick = () => { $('tab-stl').classList.remove('hide-right'); drawReadyScene(); };
   $('btnClearReadyAllMods').onclick = () => {
-    if (!readyOps.length && !readySel.size) return;
+    if (!readyOps.length && !readySel.size && !readyFaceTris.length) return;
     if (!confirm('Atenção: todas as modificações feitas serão apagadas e o item voltará ao estado original. Deseja continuar?')) return;
     readyOps = [];
     readySel.clear();
-    readySel.clear();
+    readyFaceTris = [];
     renderReadyOps();
     recomputeReadyPreview();
+    drawReadyScene();
+  };
+  $('btnClearReadyWorkspace').onclick = () => {
+    readyTris = [];
+    readyBaseTris = [];
+    readyEdges = [];
+    readySel.clear();
+    readyOps = [];
+    readyTrims = {};
+    readyActiveEdgeId = null;
+    readyFaceTris = [];
+    readyProjTris = [];
+    readyTrimHandles = [];
+    readyProjEdges = [];
+    rTrimDrag = null;
+    rHoverHandle = null;
+    readyHover = null;
+    document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active'));
+    $('readyMeshStats').textContent = '0 arestas';
+    $('readySelCount').textContent = '0 sel.';
+    $('stlInfo').innerHTML = '';
+    const sb = $('stlStatus'); if (sb) { sb.style.display = 'none'; sb.innerHTML = ''; }
+    syncTrimInputsToActiveEdge();
+    renderReadyOps();
     drawReadyScene();
   };
   $('btnToggleHidden').onclick = () => {
@@ -2979,6 +3157,12 @@ PAGE_HTML = r"""<!DOCTYPE html>
   let readyBaseTris = [];
   let readyTrims = {};
   let readyActiveEdgeId = null;
+  let readyTrimHandles = [];
+  let rTrimDrag = null;
+  let rHoverHandle = null;
+  let readyFaceTris = [];
+  let readyProjTris = [];
+  let primWorkspaceCleared = false;
 
   function getEdgeTrim(eid) {
     return readyTrims[eid] || { start: 0, end: 0 };
@@ -3068,13 +3252,13 @@ PAGE_HTML = r"""<!DOCTYPE html>
   }
 
   function readyBounds(tris) {
-    if (!tris.length) return { cx: 0, cy: 0, cz: 0, maxDim: 30 };
+    if (!tris.length) return { cx: 0, cy: 0, cz: 0, zMin: 0, zMax: 0, maxDim: 30 };
     let mnX=Infinity,mxX=-Infinity,mnY=Infinity,mxY=-Infinity,mnZ=Infinity,mxZ=-Infinity;
     for (let i = 0; i < tris.length; i += 3) {
       const x=tris[i], y=tris[i+1], z=tris[i+2];
       if (x<mnX) mnX=x; if (x>mxX) mxX=x; if (y<mnY) mnY=y; if (y>mxY) mxY=y; if (z<mnZ) mnZ=z; if (z>mxZ) mxZ=z;
     }
-    return { cx:(mnX+mxX)*0.5, cy:(mnY+mxY)*0.5, cz:(mnZ+mxZ)*0.5, maxDim:Math.max(mxX-mnX, mxY-mnY, mxZ-mnZ, 10) };
+    return { cx:(mnX+mxX)*0.5, cy:(mnY+mxY)*0.5, cz:(mnZ+mxZ)*0.5, zMin:mnZ, zMax:mxZ, maxDim:Math.max(mxX-mnX, mxY-mnY, mxZ-mnZ, 10) };
   }
 
   function projReady(x, y, z, b, cx, cy, sc) {
@@ -3096,6 +3280,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
     const W=rect.width, H=rect.height; ctx.fillStyle='#141518'; ctx.fillRect(0,0,W,H);
     const b = readyBounds(readyTris), sc = (Math.min(W,H)*0.52*rZoom)/b.maxDim, cx=W*0.5+rPanX, cy=H*0.52+rPanY;
 
+    readyProjTris = [];
     if (readyTris.length >= 9) {
       const lx=-0.45, ly=-0.65, lz=0.72, lLen=Math.hypot(lx,ly,lz), list=[];
       for (let i=0;i<readyTris.length;i+=9) {
@@ -3104,18 +3289,34 @@ PAGE_HTML = r"""<!DOCTYPE html>
         const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,nLen=Math.hypot(nx,ny,nz); if (nLen<1e-8) continue;
         const pa=projReady(ax,ay,az,b,cx,cy,sc),pb=projReady(bx,by,bz,b,cx,cy,sc),pe=projReady(ex,ey,ez,b,cx,cy,sc);
         if ((pb[0]-pa[0])*(pe[1]-pa[1])-(pb[1]-pa[1])*(pe[0]-pa[0]) >= 0) continue;
-        list.push({pa,pb,pe,dot:Math.max(0,(nx*lx+ny*ly+nz*lz)/(nLen*lLen)),depth:(pa[2]+pb[2]+pe[2])/3});
+        const depth=(pa[2]+pb[2]+pe[2])/3;
+        list.push({pa,pb,pe,dot:Math.max(0,(nx*lx+ny*ly+nz*lz)/(nLen*lLen)),depth});
+        readyProjTris.push({ idx: i, pa, pb, pe, depth });
       }
       list.sort((a,c)=>c.depth-a.depth);
       for (let i=0;i<list.length;i++) {
-        const t=list[i], sh=0.28+0.65*t.dot;
-        const r=Math.round(145*sh+16), g=Math.round(165*sh+18), bl=Math.round(182*sh+20);
-        ctx.fillStyle=`rgb(${r},${g},${bl})`; ctx.strokeStyle=`rgba(${r},${g},${bl},0.45)`; ctx.lineWidth=0.4;
+        const t=list[i], sh=0.38+0.54*t.dot;
+        const r=Math.round(145*sh+18), g=Math.round(165*sh+20), bl=Math.round(182*sh+22);
+        ctx.fillStyle=`rgb(${r},${g},${bl})`; ctx.strokeStyle=`rgb(${r},${g},${bl})`; ctx.lineWidth=0.65;
         ctx.beginPath(); ctx.moveTo(t.pa[0],t.pa[1]); ctx.lineTo(t.pb[0],t.pb[1]); ctx.lineTo(t.pe[0],t.pe[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+    }
+    if (readyFaceTris.length) {
+      ctx.fillStyle = 'rgba(59,130,246,0.34)';
+      ctx.strokeStyle = 'rgba(96,165,250,0.45)';
+      ctx.lineWidth = 0.5;
+      for (let k=0;k<readyFaceTris.length;k++) {
+        const ti = readyFaceTris[k];
+        if (ti + 8 >= readyTris.length) continue;
+        const pa = projReady(readyTris[ti], readyTris[ti+1], readyTris[ti+2], b, cx, cy, sc);
+        const pb = projReady(readyTris[ti+3], readyTris[ti+4], readyTris[ti+5], b, cx, cy, sc);
+        const pe = projReady(readyTris[ti+6], readyTris[ti+7], readyTris[ti+8], b, cx, cy, sc);
+        ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); ctx.lineTo(pe[0], pe[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
       }
     }
 
     readyProjEdges = [];
+    readyTrimHandles = [];
     readyEdges.forEach((e) => {
       const isSel = readySel.has(e.id);
       const isHov = readyHover === e.id;
@@ -3126,6 +3327,13 @@ PAGE_HTML = r"""<!DOCTYPE html>
       const tr = getEdgeTrim(e.id);
       const tsVal = tr.start || 0;
       const teVal = tr.end || 0;
+      const drawHandle = (px, py, color, isEndActive) => {
+        const rad = isEndActive ? 7.0 : 5.2;
+        ctx.fillStyle = color;
+        ctx.strokeStyle = isEndActive ? '#ffffff' : 'rgba(15,23,42,0.85)';
+        ctx.lineWidth = isEndActive ? 2.0 : 1.2;
+        ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+      };
       if (isSel && (tsVal > 0 || teVal > 0) && e.length > 0.1) {
         const dx = e.p1[0]-e.p0[0], dy = e.p1[1]-e.p0[1], dz = e.p1[2]-e.p0[2];
         const f0 = Math.min(0.49, tsVal / e.length), f1 = Math.min(0.49, teVal / e.length);
@@ -3134,8 +3342,12 @@ PAGE_HTML = r"""<!DOCTYPE html>
         ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle='rgba(249,115,22,0.85)'; ctx.lineWidth=2;
         ctx.beginPath(); ctx.moveTo(p0[0],p0[1]); ctx.lineTo(s0[0],s0[1]); ctx.moveTo(s1[0],s1[1]); ctx.lineTo(p1[0],p1[1]); ctx.stroke(); ctx.restore();
         ctx.beginPath(); ctx.moveTo(s0[0],s0[1]); ctx.lineTo(s1[0],s1[1]); ctx.strokeStyle='#00f5d4'; ctx.lineWidth=3.6; ctx.lineCap='round'; ctx.stroke();
-        ctx.fillStyle='#fbbf24'; ctx.beginPath(); ctx.arc(s0[0],s0[1],4.5,0,Math.PI*2); ctx.fill();
-        ctx.fillStyle='#4ade80'; ctx.beginPath(); ctx.arc(s1[0],s1[1],4.5,0,Math.PI*2); ctx.fill();
+        const actS = (rTrimDrag && rTrimDrag.id === e.id && rTrimDrag.end === 'start') || (rHoverHandle && rHoverHandle.id === e.id && rHoverHandle.end === 'start');
+        const actE = (rTrimDrag && rTrimDrag.id === e.id && rTrimDrag.end === 'end') || (rHoverHandle && rHoverHandle.id === e.id && rHoverHandle.end === 'end');
+        drawHandle(s0[0], s0[1], '#fbbf24', actS);
+        drawHandle(s1[0], s1[1], '#4ade80', actE);
+        readyTrimHandles.push({ id: e.id, end: 'start', hx: s0[0], hy: s0[1], x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1], length: e.length });
+        readyTrimHandles.push({ id: e.id, end: 'end', hx: s1[0], hy: s1[1], x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1], length: e.length });
       } else {
         ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]);
         if (isHov) { ctx.strokeStyle='#ffe066'; ctx.lineWidth=4.5; }
@@ -3143,13 +3355,134 @@ PAGE_HTML = r"""<!DOCTYPE html>
         else { ctx.strokeStyle = isFront ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.08)'; ctx.lineWidth = isFront ? 1.0 : 0.7; }
         ctx.lineCap='round'; ctx.stroke();
         if (isSel) {
-          ctx.fillStyle='#fbbf24'; ctx.beginPath(); ctx.arc(p0[0],p0[1],4,0,Math.PI*2); ctx.fill();
-          ctx.fillStyle='#4ade80'; ctx.beginPath(); ctx.arc(p1[0],p1[1],4,0,Math.PI*2); ctx.fill();
+          const actS = (rTrimDrag && rTrimDrag.id === e.id && rTrimDrag.end === 'start') || (rHoverHandle && rHoverHandle.id === e.id && rHoverHandle.end === 'start');
+          const actE = (rTrimDrag && rTrimDrag.id === e.id && rTrimDrag.end === 'end') || (rHoverHandle && rHoverHandle.id === e.id && rHoverHandle.end === 'end');
+          drawHandle(p0[0], p0[1], '#fbbf24', actS);
+          drawHandle(p1[0], p1[1], '#4ade80', actE);
+          if (e.length > 0.1) {
+            readyTrimHandles.push({ id: e.id, end: 'start', hx: p0[0], hy: p0[1], x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1], length: e.length });
+            readyTrimHandles.push({ id: e.id, end: 'end', hx: p1[0], hy: p1[1], x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1], length: e.length });
+          }
         }
       }
       readyProjEdges.push({ id: e.id, loop_id: e.loop_id, x1: p0[0], y1: p0[1], x2: p1[0], y2: p1[1] });
     });
     $('readySelCount').textContent = `${readySel.size} sel.`;
+  }
+
+  function pickTrimHandle(mx, my) {
+    let best = null, bd = 12;
+    for (const h of readyTrimHandles) {
+      const d = Math.hypot(mx - h.hx, my - h.hy);
+      if (d <= bd) { bd = d; best = h; }
+    }
+    return best;
+  }
+
+  function qKey3(x, y, z) {
+    return `${Math.round(x * 100)},${Math.round(y * 100)},${Math.round(z * 100)}`;
+  }
+
+  function ptInTri2D(px, py, a, b, c) {
+    const s = (px - c[0]) * (a[1] - c[1]) - (a[0] - c[0]) * (py - c[1]);
+    const t = (px - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (py - a[1]);
+    if ((s < 0) !== (t < 0) && s !== 0 && t !== 0) return false;
+    const d = (px - b[0]) * (c[1] - b[1]) - (c[0] - b[0]) * (py - b[1]);
+    return d === 0 || (d < 0) === (s + t <= 0);
+  }
+
+  function pickReadyFace(mx, my) {
+    let best = null, bestDepth = Infinity;
+    for (let i = 0; i < readyProjTris.length; i++) {
+      const tr = readyProjTris[i];
+      if (ptInTri2D(mx, my, tr.pa, tr.pb, tr.pe) && tr.depth < bestDepth) {
+        bestDepth = tr.depth;
+        best = tr.idx;
+      }
+    }
+    if (best === null) return null;
+    const getNorm = (idx) => {
+      const ax=readyTris[idx],ay=readyTris[idx+1],az=readyTris[idx+2];
+      const bx=readyTris[idx+3],by=readyTris[idx+4],bz=readyTris[idx+5];
+      const ex=readyTris[idx+6],ey=readyTris[idx+7],ez=readyTris[idx+8];
+      const ux=bx-ax,uy=by-ay,uz=bz-az,vx=ex-ax,vy=ey-ay,vz=ez-az;
+      const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,len=Math.hypot(nx,ny,nz)||1;
+      return [nx/len, ny/len, nz/len];
+    };
+    const n0 = getNorm(best);
+    const d0 = n0[0]*readyTris[best] + n0[1]*readyTris[best+1] + n0[2]*readyTris[best+2];
+    const vertMap = new Map();
+    for (let i = 0; i < readyTris.length; i += 9) {
+      for (let v = 0; v < 9; v += 3) {
+        const k = qKey3(readyTris[i+v], readyTris[i+v+1], readyTris[i+v+2]);
+        let arr = vertMap.get(k);
+        if (!arr) { arr = []; vertMap.set(k, arr); }
+        arr.push(i);
+      }
+    }
+    const visited = new Set([best]);
+    const queue = [best];
+    const triIndices = [];
+    const faceVerts = new Set();
+    while (queue.length) {
+      const cur = queue.shift();
+      const nc = getNorm(cur);
+      const dot = nc[0]*n0[0] + nc[1]*n0[1] + nc[2]*n0[2];
+      if (dot < 0.96) continue;
+      const pd = Math.abs(n0[0]*readyTris[cur] + n0[1]*readyTris[cur+1] + n0[2]*readyTris[cur+2] - d0);
+      if (pd > 0.15) continue;
+      triIndices.push(cur);
+      for (let v = 0; v < 9; v += 3) {
+        const k = qKey3(readyTris[cur+v], readyTris[cur+v+1], readyTris[cur+v+2]);
+        faceVerts.add(k);
+        const nb = vertMap.get(k);
+        if (!nb) continue;
+        for (let j = 0; j < nb.length; j++) {
+          const ni = nb[j];
+          if (!visited.has(ni)) { visited.add(ni); queue.push(ni); }
+        }
+      }
+    }
+    const edgeIds = [];
+    // Usa distância real (0.08 mm) com grade espacial 1 mm para evitar falhas de arredondamento
+    // entre `readyTris` (2 casas decimais) e `readyEdges` (6 casas decimais).
+    const fvBuckets = new Map();
+    const bKey = (x, y, z) => `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
+    triIndices.forEach((ti) => {
+      for (let v = 0; v < 9; v += 3) {
+        const vx = readyTris[ti+v], vy = readyTris[ti+v+1], vz = readyTris[ti+v+2];
+        const bk = bKey(vx, vy, vz);
+        let arr = fvBuckets.get(bk);
+        if (!arr) { arr = []; fvBuckets.set(bk, arr); }
+        arr.push([vx, vy, vz]);
+      }
+    });
+    const nearFaceVert = (pt) => {
+      const bx = Math.floor(pt[0]), by = Math.floor(pt[1]), bz = Math.floor(pt[2]);
+      const maxD2 = 0.08 * 0.08;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const arr = fvBuckets.get(`${bx+dx},${by+dy},${bz+dz}`);
+            if (!arr) continue;
+            for (let j = 0; j < arr.length; j++) {
+              const f = arr[j];
+              const ddx = pt[0]-f[0], ddy = pt[1]-f[1], ddz = pt[2]-f[2];
+              if (ddx*ddx + ddy*ddy + ddz*ddz <= maxD2) return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+    readyEdges.forEach((ed) => {
+      const dA = Math.abs(n0[0]*ed.p0[0] + n0[1]*ed.p0[1] + n0[2]*ed.p0[2] - d0);
+      const dB = Math.abs(n0[0]*ed.p1[0] + n0[1]*ed.p1[1] + n0[2]*ed.p1[2] - d0);
+      if (dA <= 0.15 && dB <= 0.15 && nearFaceVert(ed.p0) && nearFaceVert(ed.p1)) {
+        edgeIds.push(ed.id);
+      }
+    });
+    return { triIndices, edgeIds };
   }
 
   function pickReadyEdge(mx, my) {
@@ -3168,7 +3501,9 @@ PAGE_HTML = r"""<!DOCTYPE html>
     wrap.innerHTML = '';
     list.forEach((obj) => {
       const el = document.createElement('div'); el.className = 'obj-item';
-      el.innerHTML = `<div class="obj-name">${obj.name}</div><div class="obj-meta">${obj.width}×${obj.depth}×${obj.height} mm</div><div style="margin-top:5px;display:flex;gap:4px;"><button type="button" class="btn-sec" data-act="real" style="padding:3px 6px;font-size:10px;border-color:#00ae9b;color:#5eead4;">Malha real 3D</button><button type="button" class="btn-sec" data-act="prim" style="padding:3px 6px;font-size:10px;">Primitiva</button></div>`;
+      const safeTitle = String(obj.name || '').replace(/"/g, '&quot;');
+      const plateTag = typeof obj.plate_index === 'number' ? ` · Mesa ${obj.plate_index + 1}` : '';
+      el.innerHTML = `<div class="obj-name" title="${safeTitle}">${obj.name}</div><div class="obj-meta">${obj.width}×${obj.depth}×${obj.height} mm${plateTag}</div><div style="margin-top:5px;display:flex;gap:4px;"><button type="button" class="btn-sec" data-act="real" style="padding:3px 6px;font-size:10px;border-color:#00ae9b;color:#5eead4;">Malha real 3D</button><button type="button" class="btn-sec" data-act="prim" style="padding:3px 6px;font-size:10px;">Primitiva</button></div>`;
       el.querySelector('[data-act="real"]').onclick = (ev) => {
         ev.stopPropagation();
         readySource = 'plate'; readyPlateIdx = obj.index;
@@ -3176,6 +3511,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
       };
       el.querySelector('[data-act="prim"]').onclick = (ev) => {
         ev.stopPropagation();
+        primWorkspaceCleared = false;
         $('nameInput').value = obj.name; $('primitiveSelect').value = obj.primitive;
         $('widthInput').value = obj.width; $('depthInput').value = obj.depth; $('heightInput').value = obj.height;
         edgeConfig = {}; selectedFace = null; selectedEdges.clear();
@@ -3192,12 +3528,57 @@ PAGE_HTML = r"""<!DOCTYPE html>
 
   const vpR = $('vpReady');
   vpR.addEventListener('mousedown', (e) => {
+    const rect = vpR.getBoundingClientRect(), mx = e.clientX - rect.left, my = e.clientY - rect.top;
     if (e.button === 1) { e.preventDefault(); rPan=true; rMoved=false; rLX=e.clientX; rLY=e.clientY; vpR.style.cursor='move'; return; }
+    if (e.button === 0) {
+      const h = pickTrimHandle(mx, my);
+      if (h) {
+        e.preventDefault();
+        rTrimDrag = h;
+        rMoved = true;
+        readyActiveEdgeId = h.id;
+        syncTrimInputsToActiveEdge();
+        vpR.style.cursor = 'ew-resize';
+        drawReadyScene();
+        return;
+      }
+    }
     rDrag=true; rMoved=false; rLX=e.clientX; rLY=e.clientY; vpR.classList.add('dragging');
   });
-  window.addEventListener('mouseup', () => { rDrag=false; rPan=false; vpR.classList.remove('dragging'); vpR.style.cursor=''; });
+  window.addEventListener('mouseup', () => {
+    if (rTrimDrag) { rTrimDrag = null; vpR.style.cursor = ''; drawReadyScene(); }
+    rDrag=false; rPan=false; vpR.classList.remove('dragging'); vpR.style.cursor='';
+  });
   window.addEventListener('mousemove', (e) => {
     const rect=vpR.getBoundingClientRect(), mx=e.clientX-rect.left, my=e.clientY-rect.top;
+    if (rTrimDrag) {
+      const dx = rTrimDrag.x1 - rTrimDrag.x0, dy = rTrimDrag.y1 - rTrimDrag.y0;
+      const l2 = dx*dx + dy*dy || 1;
+      const t = Math.max(0, Math.min(1, ((mx - rTrimDrag.x0)*dx + (my - rTrimDrag.y0)*dy) / l2));
+      const cur = getEdgeTrim(rTrimDrag.id);
+      const step = adjustStep || 0.1;
+      const maxLen = Math.max(0, rTrimDrag.length * 0.49);
+      let s = cur.start || 0, en = cur.end || 0;
+      if (rTrimDrag.end === 'start') {
+        const raw = Math.max(0, Math.min(maxLen, t * rTrimDrag.length));
+        s = Math.round(raw / step) * step;
+        s = Math.round(s * 100) / 100;
+      } else {
+        const raw = Math.max(0, Math.min(maxLen, (1 - t) * rTrimDrag.length));
+        en = Math.round(raw / step) * step;
+        en = Math.round(en * 100) / 100;
+      }
+      if (s > 0 || en > 0) readyTrims[rTrimDrag.id] = { start: s, end: en };
+      else delete readyTrims[rTrimDrag.id];
+      readyActiveEdgeId = rTrimDrag.id;
+      $('stlTrimStart').value = s;
+      $('stlTrimEnd').value = en;
+      $('readyHoverLabel').textContent = rTrimDrag.end === 'start'
+        ? `Recuo Início: ${s.toFixed(2)} mm`
+        : `Recuo Fim: ${en.toFixed(2)} mm`;
+      drawReadyScene();
+      return;
+    }
     if (rPan) {
       const dx=e.clientX-rLX, dy=e.clientY-rLY; if (Math.hypot(dx,dy)>2) rMoved=true;
       rPanX += dx; rPanY += dy; rLX=e.clientX; rLY=e.clientY; drawReadyScene(); return;
@@ -3207,8 +3588,34 @@ PAGE_HTML = r"""<!DOCTYPE html>
       rYaw += dx*0.01; rPitch = Math.max(-1.45, Math.min(1.45, rPitch + dy*0.01));
       rLX=e.clientX; rLY=e.clientY; drawReadyScene();
     } else if (mx>=0 && my>=0 && mx<=rect.width && my<=rect.height && $('tab-stl').style.display !== 'none') {
+      const hh = pickTrimHandle(mx, my);
+      const prevH = rHoverHandle ? `${rHoverHandle.id}:${rHoverHandle.end}` : null;
+      const nextH = hh ? `${hh.id}:${hh.end}` : null;
+      if (hh) {
+        rHoverHandle = hh;
+        vpR.style.cursor = 'ew-resize';
+        $('readyHoverLabel').textContent = hh.end === 'start' ? 'Arraste ● para ajustar Recuo Início' : 'Arraste ● para ajustar Recuo Fim';
+        if (prevH !== nextH) drawReadyScene();
+        return;
+      }
+      if (prevH) { rHoverHandle = null; vpR.style.cursor = ''; drawReadyScene(); }
+      if (readyPickMode === 'face') {
+        if (readyHover !== null) { readyHover = null; drawReadyScene(); }
+        let overFace = false;
+        for (let i = 0; i < readyProjTris.length; i++) {
+          const tr = readyProjTris[i];
+          if (ptInTri2D(mx, my, tr.pa, tr.pb, tr.pe)) { overFace = true; break; }
+        }
+        vpR.classList.remove('hover-edge');
+        vpR.style.cursor = overFace ? 'crosshair' : 'grab';
+        $('readyHoverLabel').textContent = overFace
+          ? 'Clique para selecionar esta face'
+          : 'Arraste para girar · Passe sobre uma face para selecionar';
+        return;
+      }
       const hit = pickReadyEdge(mx, my);
       const hid = hit ? hit.id : null;
+      vpR.style.cursor = hid ? 'pointer' : 'grab';
       if (hid !== readyHover) {
         readyHover = hid; vpR.classList.toggle('hover-edge', !!hid);
         $('readyHoverLabel').textContent = hit ? `Aresta ${hit.id} (Loop #${hit.loop_id})` : 'Arraste para girar · Clique nas arestas vivas';
@@ -3218,8 +3625,26 @@ PAGE_HTML = r"""<!DOCTYPE html>
   });
   vpR.addEventListener('click', (e) => {
     if (rMoved) return;
-    const rect=vpR.getBoundingClientRect(), hit=pickReadyEdge(e.clientX-rect.left, e.clientY-rect.top);
+    const rect=vpR.getBoundingClientRect(), mx=e.clientX-rect.left, my=e.clientY-rect.top;
+    if (readyPickMode === 'face') {
+      const face = pickReadyFace(mx, my);
+      if (!face || !face.edgeIds.length) return;
+      if (e.shiftKey) {
+        const allOn = face.edgeIds.every((id) => readySel.has(id));
+        face.edgeIds.forEach((id) => { if (allOn) readySel.delete(id); else readySel.add(id); });
+      } else {
+        readySel = new Set(face.edgeIds);
+      }
+      readyFaceTris = face.triIndices;
+      readyActiveEdgeId = readySel.size ? Array.from(readySel)[readySel.size - 1] : null;
+      syncTrimInputsToActiveEdge();
+      $('readyHoverLabel').textContent = `Face selecionada (${face.edgeIds.length} arestas)`;
+      drawReadyScene();
+      return;
+    }
+    const hit=pickReadyEdge(mx, my);
     if (!hit) return;
+    readyFaceTris = [];
     if (readyPickMode === 'loop') {
       const same = readyEdges.filter((ed) => ed.loop_id === hit.loop_id).map((ed) => ed.id);
       if (e.shiftKey) {
@@ -3241,10 +3666,37 @@ PAGE_HTML = r"""<!DOCTYPE html>
   });
   vpR.addEventListener('wheel', (e) => { e.preventDefault(); rZoom=Math.max(0.45,Math.min(3.0,rZoom*(e.deltaY>0?0.92:1.08))); drawReadyScene(); }, { passive: false });
 
-  $('readyPickEdge').onclick = () => { readyPickMode='edge'; $('readyPickEdge').classList.add('active'); $('readyPickLoop').classList.remove('active'); };
-  $('readyPickLoop').onclick = () => { readyPickMode='loop'; $('readyPickLoop').classList.add('active'); $('readyPickEdge').classList.remove('active'); };
-  $('readySelAll').onclick = () => { readySel = new Set(readyEdges.map((e) => e.id)); drawReadyScene(); };
-  $('readySelClear').onclick = () => { readySel.clear(); drawReadyScene(); };
+  function setReadyPickMode(m) {
+    readyPickMode = m;
+    $('readyPickEdge').classList.toggle('active', m === 'edge');
+    $('readyPickFace').classList.toggle('active', m === 'face');
+    $('readyPickLoop').classList.toggle('active', m === 'loop');
+    $('readyHoverLabel').textContent = m === 'face'
+      ? 'Clique em uma face plana para selecionar suas arestas'
+      : 'Arraste para girar · Clique nas arestas vivas';
+  }
+  $('readyPickEdge').onclick = () => setReadyPickMode('edge');
+  $('readyPickFace').onclick = () => setReadyPickMode('face');
+  $('readyPickLoop').onclick = () => setReadyPickMode('loop');
+  $('readySelAll').onclick = () => { readyFaceTris = []; readySel = new Set(readyEdges.map((e) => e.id)); drawReadyScene(); };
+  $('readySelTop').onclick = () => {
+    readyFaceTris = [];
+    const b = readyBounds(readyTris), tol = Math.max(0.2, b.maxDim * 0.015);
+    readySel = new Set(readyEdges.filter((e) => Math.abs(e.p0[2] - b.zMax) <= tol && Math.abs(e.p1[2] - b.zMax) <= tol).map((e) => e.id));
+    syncTrimInputsToActiveEdge(); drawReadyScene();
+  };
+  $('readySelBottom').onclick = () => {
+    readyFaceTris = [];
+    const b = readyBounds(readyTris), tol = Math.max(0.2, b.maxDim * 0.015);
+    readySel = new Set(readyEdges.filter((e) => Math.abs(e.p0[2] - b.zMin) <= tol && Math.abs(e.p1[2] - b.zMin) <= tol).map((e) => e.id));
+    syncTrimInputsToActiveEdge(); drawReadyScene();
+  };
+  $('readySelVertical').onclick = () => {
+    readyFaceTris = [];
+    readySel = new Set(readyEdges.filter((e) => Math.abs(e.p1[2] - e.p0[2]) / Math.max(e.length, 1e-6) > 0.85).map((e) => e.id));
+    syncTrimInputsToActiveEdge(); drawReadyScene();
+  };
+  $('readySelClear').onclick = () => { readySel.clear(); readyFaceTris = []; drawReadyScene(); };
   $('readyResetCam').onclick = () => { rYaw=-0.68; rPitch=0.52; rZoom=1.15; rPanX=0; rPanY=0; drawReadyScene(); };
   document.querySelectorAll('[data-rstyle]').forEach((btn) => {
     btn.onclick = () => {
@@ -3441,43 +3893,123 @@ PAGE_HTML = r"""<!DOCTYPE html>
 
   $('btnSavePrefs').onclick = () => post({ type: 'save_prefs', slicing_enabled: $('sliceEnabled').checked, slicing_radius: parseFloat($('sliceRadius').value) || 2.0, output_dir: $('outputDirInput').value.trim(), segments: parseInt($('segmentsRange').value, 10) || 8 });
 
+  let allPlateObjects = [];
+  let platesMeta = { active_plate: null, plates: [], has_plate_info: false };
+  let plateFilterValue = 'all';
+
+  function populatePlateFilters(list, meta) {
+    const known = new Map();
+    if (meta && Array.isArray(meta.plates)) {
+      meta.plates.forEach((p) => { known.set(p.index, p.name || `Mesa ${p.index + 1}`); });
+    }
+    if (Array.isArray(list)) {
+      list.forEach((o) => {
+        if (typeof o.plate_index === 'number' && o.plate_index >= 0 && !known.has(o.plate_index)) {
+          known.set(o.plate_index, `Mesa ${o.plate_index + 1}`);
+        }
+      });
+    }
+    const active = meta && typeof meta.active_plate === 'number' ? meta.active_plate : null;
+    const opts = [`<option value="all">Todas as mesas</option>`];
+    if (active !== null) {
+      const aName = known.get(active) || `Mesa ${active + 1}`;
+      opts.push(`<option value="active">Mesa ativa (${aName})</option>`);
+    }
+    Array.from(known.keys()).sort((a, b) => a - b).forEach((idx) => {
+      opts.push(`<option value="${idx}">${known.get(idx)}</option>`);
+    });
+    const html = opts.join('');
+    ['plateFilterSelect', 'readyPlateFilterSelect'].forEach((sid) => {
+      const sel = $(sid);
+      if (!sel) return;
+      sel.innerHTML = html;
+      const hasVal = Array.from(sel.options).some((op) => op.value === plateFilterValue);
+      sel.value = hasVal ? plateFilterValue : 'all';
+      sel.title = known.size || active !== null
+        ? 'Filtrar peças por mesa'
+        : 'Esta versão do OrcaSlicer não informou o número das mesas (exibindo todas).';
+    });
+    if (!['all', 'active'].includes(plateFilterValue) && !known.has(Number(plateFilterValue))) {
+      plateFilterValue = 'all';
+    } else if (plateFilterValue === 'active' && active === null) {
+      plateFilterValue = 'all';
+    }
+  }
+
+  function applyPlateFilter(list) {
+    if (!Array.isArray(list)) return [];
+    if (plateFilterValue === 'all') return list;
+    let targetIdx = null;
+    if (plateFilterValue === 'active') {
+      targetIdx = (platesMeta && typeof platesMeta.active_plate === 'number') ? platesMeta.active_plate : null;
+    } else {
+      const parsed = parseInt(plateFilterValue, 10);
+      if (!Number.isNaN(parsed)) targetIdx = parsed;
+    }
+    if (targetIdx === null) return list;
+    return list.filter((o) => o.plate_index === targetIdx);
+  }
+
+  function refreshFilteredPlateLists() {
+    const filtered = applyPlateFilter(allPlateObjects);
+    renderPrimPlateObjects(filtered);
+    renderReadyPlateObjects(filtered);
+  }
+
+  ['plateFilterSelect', 'readyPlateFilterSelect'].forEach((sid) => {
+    const sel = $(sid);
+    if (!sel) return;
+    sel.onchange = () => {
+      plateFilterValue = sel.value;
+      const other = sid === 'plateFilterSelect' ? $('readyPlateFilterSelect') : $('plateFilterSelect');
+      if (other) other.value = plateFilterValue;
+      refreshFilteredPlateLists();
+    };
+  });
+
+  function renderPrimPlateObjects(list) {
+    const wrap = $('objList');
+    if (!wrap) return;
+    if (!Array.isArray(list) || !list.length) {
+      wrap.innerHTML = '<div class="obj-meta">Nenhuma peça na mesa.</div>';
+      return;
+    }
+    const labels = { box:'Cubo/Caixa', cylinder:'Cilindro', disk:'Disco', cone:'Cone', tube:'Tubo', prism:'Prisma', pyramid:'Pirâmide' };
+    wrap.innerHTML = '';
+    list.forEach((obj) => {
+      const el = document.createElement('div'); el.className = 'obj-item';
+      const safeTitle = String(obj.name || '').replace(/"/g, '&quot;');
+      const plateTag = typeof obj.plate_index === 'number' ? ` · Mesa ${obj.plate_index + 1}` : '';
+      el.innerHTML = `<div class="obj-name" title="${safeTitle}">${obj.name}</div><div class="obj-meta">${labels[obj.primitive] || obj.primitive} · ${obj.width}×${obj.depth}×${obj.height} mm${plateTag}</div><div style="margin-top:5px;display:flex;gap:4px;"><button type="button" class="btn-sec" data-act="real" style="padding:3px 6px;font-size:10px;border-color:#00ae9b;color:#5eead4;">Malha real 3D</button><button type="button" class="btn-sec" data-act="prim" style="padding:3px 6px;font-size:10px;">Primitiva</button></div>`;
+      const openReal = () => {
+        document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active')); el.classList.add('active');
+        readySource = 'plate'; readyPlateIdx = obj.index;
+        switchTab('stl');
+        post({ type: 'load_ready_mesh', source: 'plate', index: obj.index, angle_deg: parseFloat($('stlAngleInput').value) || 35 });
+      };
+      const openPrim = () => {
+        document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active')); el.classList.add('active');
+        primWorkspaceCleared = false;
+        $('nameInput').value = obj.name; $('primitiveSelect').value = obj.primitive;
+        $('widthInput').value = obj.width; $('depthInput').value = obj.depth; $('heightInput').value = obj.height;
+        edgeConfig = {}; selectedFace = null; selectedEdges.clear();
+        updatePrimitiveFields();
+      };
+      el.querySelector('[data-act="real"]').onclick = (ev) => { ev.stopPropagation(); openReal(); };
+      el.querySelector('[data-act="prim"]').onclick = (ev) => { ev.stopPropagation(); openPrim(); };
+      el.onclick = openReal;
+      wrap.appendChild(el);
+    });
+  }
+
   if (window.orca && typeof window.orca.onMessage === 'function') {
     window.orca.onMessage((msg) => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'init_data') {
-        const list = msg.objects || [], wrap = $('objList');
-        renderReadyPlateObjects(list);
-        if (!list.length) wrap.innerHTML = '<div class="obj-meta">Nenhuma peça na mesa.</div>';
-        else {
-          const labels = { box:'Cubo/Caixa', cylinder:'Cilindro', disk:'Disco', cone:'Cone', tube:'Tubo', prism:'Prisma', pyramid:'Pirâmide' };
-          wrap.innerHTML = '';
-          list.forEach((obj) => {
-            const el = document.createElement('div'); el.className = 'obj-item';
-            el.innerHTML = `<div class="obj-name">${obj.name}</div><div class="obj-meta">${labels[obj.primitive] || obj.primitive} · ${obj.width}×${obj.depth}×${obj.height} mm</div><div style="margin-top:5px;display:flex;gap:4px;"><button type="button" class="btn-sec" data-act="real" style="padding:3px 6px;font-size:10px;border-color:#00ae9b;color:#5eead4;">Malha real 3D</button><button type="button" class="btn-sec" data-act="prim" style="padding:3px 6px;font-size:10px;">Primitiva</button></div>`;
-            el.querySelector('[data-act="real"]').onclick = (ev) => {
-              ev.stopPropagation();
-              readySource = 'plate'; readyPlateIdx = obj.index;
-              switchTab('stl');
-              post({ type: 'load_ready_mesh', source: 'plate', index: obj.index, angle_deg: parseFloat($('stlAngleInput').value) || 35 });
-            };
-            el.querySelector('[data-act="prim"]').onclick = (ev) => {
-              ev.stopPropagation();
-              document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active')); el.classList.add('active');
-              $('nameInput').value = obj.name; $('primitiveSelect').value = obj.primitive;
-              $('widthInput').value = obj.width; $('depthInput').value = obj.depth; $('heightInput').value = obj.height;
-              edgeConfig = {}; selectedFace = null; selectedEdges.clear();
-              updatePrimitiveFields();
-            };
-            el.onclick = () => {
-              document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active')); el.classList.add('active');
-              $('nameInput').value = obj.name; $('primitiveSelect').value = obj.primitive;
-              $('widthInput').value = obj.width; $('depthInput').value = obj.depth; $('heightInput').value = obj.height;
-              edgeConfig = {}; selectedFace = null; selectedEdges.clear();
-              updatePrimitiveFields();
-            };
-            wrap.appendChild(el);
-          });
-        }
+        allPlateObjects = msg.objects || [];
+        platesMeta = msg.plates_meta || { active_plate: null, plates: [], has_plate_info: false };
+        populatePlateFilters(allPlateObjects, platesMeta);
+        refreshFilteredPlateLists();
         if (msg.prefs) {
           $('outputDirInput').value = msg.prefs.output_dir || msg.default_output_dir || '';
           $('segmentsRange').value = msg.prefs.segments || 8; $('segmentsVal').textContent = $('segmentsRange').value;
@@ -3491,16 +4023,12 @@ PAGE_HTML = r"""<!DOCTYPE html>
         previewTris = [];
         drawScene();
       } else if (msg.type === 'objects_data') {
-        const list = msg.objects || [], wrap = $('objList');
-        renderReadyPlateObjects(list);
-        wrap.innerHTML = list.length ? '' : '<div class="obj-meta">Nenhuma peça na mesa.</div>';
-        list.forEach((obj) => {
-          const el = document.createElement('div'); el.className = 'obj-item';
-          el.innerHTML = `<div class="obj-name">${obj.name}</div><div class="obj-meta">${obj.primitive} · ${obj.width}×${obj.depth}×${obj.height} mm</div>`;
-          el.onclick = () => { $('nameInput').value = obj.name; $('primitiveSelect').value = obj.primitive; $('widthInput').value = obj.width; $('depthInput').value = obj.depth; $('heightInput').value = obj.height; updatePrimitiveFields(); };
-          wrap.appendChild(el);
-        });
+        allPlateObjects = msg.objects || [];
+        platesMeta = msg.plates_meta || platesMeta;
+        populatePlateFilters(allPlateObjects, platesMeta);
+        refreshFilteredPlateLists();
       } else if (msg.type === 'preview_data') {
+        primWorkspaceCleared = false;
         previewTris = msg.tris || [];
         $('meshStats').textContent = `${(msg.stats || {}).triangles || 0} triângulos · ${(msg.stats || {}).volume_mm3 || 0} mm³`;
         drawScene();
@@ -3511,14 +4039,17 @@ PAGE_HTML = r"""<!DOCTYPE html>
         }
         readyBaseTris = (msg.tris || []).slice();
         readyTris = msg.tris || []; readyEdges = msg.sharp_edges || []; readySel = new Set(); readyOps = [];
+        readyFaceTris = []; readyProjTris = [];
         readyTrims = {}; readyActiveEdgeId = null; syncTrimInputsToActiveEdge();
         renderReadyOps();
         $('readyMeshStats').textContent = `${msg.total_sharp} arestas · ${(msg.stats || {}).triangles || 0} triângulos`;
-        $('stlInfo').innerHTML = msg.truncated ? `<b>Aviso:</b> malha grande — prévia limitada a 30.000 triângulos (exportação usa a malha completa).` : `Peça <b>${msg.name}</b> carregada: <b>${msg.total_sharp}</b> arestas vivas.`;
+        $('stlInfo').innerHTML = msg.truncated ? `<b>Aviso:</b> malha grande — prévia limitada a 80.000 triângulos (exportação usa a malha completa).` : `Peça <b>${msg.name}</b> carregada: <b>${msg.total_sharp}</b> arestas vivas.`;
         showStatus('stlStatus', true, `Peça <b>${msg.name}</b> pronta! Clique para selecionar 1 aresta ou <b>Shift+clique</b> para várias.`);
         drawReadyScene();
       } else if (msg.type === 'ready_preview_data') {
         readyTris = msg.tris || [];
+        readyFaceTris = [];
+        readyProjTris = [];
         $('readyMeshStats').textContent = `${(msg.stats || {}).triangles || 0} triângulos · ${(msg.stats || {}).volume_mm3 || 0} mm³`;
         showStatus('stlStatus', true, `Prévia atualizada: <b>${msg.modified_edges || 0}</b> aresta(s) com <b>${msg.style === 'chamfer' ? 'Chanfro' : 'Fillet'} ${msg.distance} mm</b>.`);
         drawReadyScene();
@@ -3561,7 +4092,8 @@ PAGE_HTML = r"""<!DOCTYPE html>
       refresh: 'Atualizar', load_stl: 'Carregar STL no 3D',
       edge: 'Aresta', face: 'Face (4)', loop: 'Cadeia (Loop)',
       all: 'Todas', sel_all: 'Selecionar todas', top: 'Topo', bottom: 'Base', vertical: 'Verticais',
-      clear_sel: 'Limpar seleção', clear_mods: 'Limpar modificações', undo: 'Desfazer',
+      clear_sel: 'Limpar seleção', clear_mods: 'Limpar modificações', clear_workspace: 'Limpar área de trabalho', undo: 'Desfazer',
+      face_mesh: 'Face',
       collapse: 'Recolher', reset_cam: 'Reset câmera',
       clear_fields: 'Limpar campos', apply_prim: 'Aplicar nas arestas selecionadas',
       apply_ready: 'Aplicar na peça (acumular)', gen_stl: 'Gerar STL',
@@ -3576,7 +4108,8 @@ PAGE_HTML = r"""<!DOCTYPE html>
       refresh: 'Refresh', load_stl: 'Load STL in 3D',
       edge: 'Edge', face: 'Face (4)', loop: 'Chain (Loop)',
       all: 'All', sel_all: 'Select all', top: 'Top', bottom: 'Bottom', vertical: 'Vertical',
-      clear_sel: 'Clear selection', clear_mods: 'Clear edits', undo: 'Undo',
+      clear_sel: 'Clear selection', clear_mods: 'Clear edits', clear_workspace: 'Clear workspace', undo: 'Undo',
+      face_mesh: 'Face',
       collapse: 'Collapse', reset_cam: 'Reset camera',
       clear_fields: 'Clear fields', apply_prim: 'Apply to selected edges',
       apply_ready: 'Apply to part (stack)', gen_stl: 'Generate STL',
@@ -3591,7 +4124,8 @@ PAGE_HTML = r"""<!DOCTYPE html>
       refresh: 'Actualizar', load_stl: 'Cargar STL en 3D',
       edge: 'Arista', face: 'Cara (4)', loop: 'Cadena (Loop)',
       all: 'Todas', sel_all: 'Seleccionar todas', top: 'Tope', bottom: 'Base', vertical: 'Verticales',
-      clear_sel: 'Limpiar selección', clear_mods: 'Limpiar cambios', undo: 'Deshacer',
+      clear_sel: 'Limpiar selección', clear_mods: 'Limpiar cambios', clear_workspace: 'Limpiar área', undo: 'Deshacer',
+      face_mesh: 'Cara',
       collapse: 'Contraer', reset_cam: 'Reset cámara',
       clear_fields: 'Limpiar campos', apply_prim: 'Aplicar a aristas seleccionadas',
       apply_ready: 'Aplicar a pieza (acumular)', gen_stl: 'Generar STL',
@@ -3623,12 +4157,14 @@ PAGE_HTML = r"""<!DOCTYPE html>
     setLbl('#btnRefresh', d.refresh); setLbl('#btnRefreshReady', d.refresh);
     setLbl('#btnInspectStlPrim', d.load_stl); setLbl('#btnInspectStl', d.load_stl);
     setLbl('#pickEdgeMode', d.edge); setLbl('#readyPickEdge', d.edge);
-    setLbl('#pickFaceMode', d.face); setLbl('#readyPickLoop', d.loop);
+    setLbl('#pickFaceMode', d.face); setLbl('#readyPickFace', d.face_mesh); setLbl('#readyPickLoop', d.loop);
     setLbl('#tab-prim [data-sel="all"]', d.all); setLbl('#readySelAll', d.sel_all);
-    setLbl('#tab-prim [data-sel="top"]', d.top); setLbl('#tab-prim [data-sel="bottom"]', d.bottom);
-    setLbl('#tab-prim [data-sel="vertical"]', d.vertical);
+    setLbl('#tab-prim [data-sel="top"]', d.top); setLbl('#readySelTop', d.top);
+    setLbl('#tab-prim [data-sel="bottom"]', d.bottom); setLbl('#readySelBottom', d.bottom);
+    setLbl('#tab-prim [data-sel="vertical"]', d.vertical); setLbl('#readySelVertical', d.vertical);
     setLbl('#tab-prim [data-sel="clear"]', d.clear_sel); setLbl('#readySelClear', d.clear_sel);
     setLbl('#btnClearAllMods', d.clear_mods); setLbl('#btnClearReadyAllMods', d.clear_mods);
+    setLbl('#btnClearPrimWorkspace', d.clear_workspace); setLbl('#btnClearReadyWorkspace', d.clear_workspace);
     setLbl('#btnUndoPrim', d.undo); setLbl('#btnUndoReady', d.undo);
     setLbl('#btnMinVertToolbar', d.collapse); setLbl('#btnMinReadyVertToolbar', d.collapse);
     const rc1 = document.querySelector('#btnResetCam span'); if (rc1) rc1.textContent = d.reset_cam;
