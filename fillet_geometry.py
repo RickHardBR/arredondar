@@ -1229,10 +1229,112 @@ def _tris_to_manifold(tris: Sequence[Tri], np_mod: Any, m3d_mod: Any, precision:
       ids.append(idx)
     if ids[0] != ids[1] and ids[1] != ids[2] and ids[0] != ids[2]:
       faces.append((ids[0], ids[1], ids[2]))
+  if not faces:
+    return m3d_mod.Manifold()
   vp = np_mod.asarray(verts, dtype=np_mod.float32)
   tv = np_mod.asarray(faces, dtype=np_mod.uint32)
   mesh = m3d_mod.Mesh(vert_properties=vp, tri_verts=tv)
+  if hasattr(mesh, "merge"):
+    try:
+      mesh.merge()
+    except Exception:
+      pass
   return m3d_mod.Manifold(mesh)
+
+
+def _split_mesh_shells(tris: Sequence[Tri], precision: int = 4) -> List[List[Tri]]:
+  """Separa uma malha em cascas (componentes conectados) que compartilham vértices."""
+  n = len(tris)
+  if n == 0:
+    return []
+  parent = list(range(n))
+
+  def find(x: int) -> int:
+    while parent[x] != x:
+      parent[x] = parent[parent[x]]
+      x = parent[x]
+    return x
+
+  def union(a: int, b: int) -> None:
+    ra, rb = find(a), find(b)
+    if ra != rb:
+      parent[ra] = rb
+
+  vert_owner: Dict[Tuple[float, float, float], int] = {}
+  for ti, (a, b, c) in enumerate(tris):
+    for v in (a, b, c):
+      k = (round(v[0], precision), round(v[1], precision), round(v[2], precision))
+      prev = vert_owner.get(k)
+      if prev is None:
+        vert_owner[k] = ti
+      else:
+        union(ti, prev)
+
+  groups: Dict[int, List[Tri]] = {}
+  for ti, tri in enumerate(tris):
+    groups.setdefault(find(ti), []).append(tri)
+  return list(groups.values())
+
+
+def _is_manifold_valid(solid: Any) -> bool:
+  if solid is None:
+    return False
+  try:
+    if hasattr(solid, "is_empty") and solid.is_empty():
+      return False
+    return int(solid.num_tri()) > 0 if hasattr(solid, "num_tri") else True
+  except Exception:
+    return False
+
+
+def _build_solid_manifold(tris: Sequence[Tri], np_mod: Any, m3d_mod: Any) -> Any:
+  """Constrói um sólido Manifold válido, unindo múltiplas cascas/sub-volumes se necessário."""
+  for prec in (5, 3):
+    try:
+      s = _tris_to_manifold(tris, np_mod, m3d_mod, precision=prec)
+      if _is_manifold_valid(s):
+        return s
+    except Exception:
+      pass
+
+  shells = _split_mesh_shells(tris, precision=4)
+  valid_shells = []
+  for sh in shells:
+    if len(sh) < 4:
+      continue
+    cur_sh = sh
+    try:
+      if compute_mesh_stats(cur_sh)["volume_mm3"] < 0:
+        cur_sh = [(a, c, b) for a, b, c in cur_sh]
+    except Exception:
+      pass
+    for prec in (5, 3):
+      try:
+        ms = _tris_to_manifold(cur_sh, np_mod, m3d_mod, precision=prec)
+        if _is_manifold_valid(ms):
+          valid_shells.append(ms)
+          break
+      except Exception:
+        pass
+  if not valid_shells:
+    return None
+  if len(valid_shells) == 1:
+    return valid_shells[0]
+  try:
+    merged = m3d_mod.Manifold.batch_boolean(valid_shells, m3d_mod.OpType.Add)
+    if _is_manifold_valid(merged):
+      return merged
+  except Exception:
+    pass
+  acc = valid_shells[0]
+  for ms in valid_shells[1:]:
+    try:
+      nxt = acc + ms
+      if _is_manifold_valid(nxt):
+        acc = nxt
+    except Exception:
+      pass
+  return acc if _is_manifold_valid(acc) else None
 
 
 def _manifold_to_tris(solid: Any) -> List[Tri]:
@@ -1340,7 +1442,9 @@ def boolean_round_mesh_edges(
       extend_end=max(float(extend_ends), m1),
     )
     if ctris:
-      cutters.append(_tris_to_manifold(ctris, np, m3d))
+      cm = _tris_to_manifold(ctris, np, m3d)
+      if _is_manifold_valid(cm):
+        cutters.append(cm)
 
   if not cutters:
     raise RuntimeError(
@@ -1348,13 +1452,24 @@ def boolean_round_mesh_edges(
       "(arestas côncavas internas ainda não têm cortador positivo)."
     )
 
-  solid = _tris_to_manifold(tris, np, m3d)
+  solid = _build_solid_manifold(tris, np, m3d)
+  if solid is None:
+    raise RuntimeError(
+      "A malha desta peça possui arestas abertas ou não-manifold e não pôde ser convertida em sólido fechado. "
+      "No OrcaSlicer, tente reparar o modelo (Reparar / Fix model) ou unir as partes antes de aplicar o corte."
+    )
   if len(cutters) == 1:
     result = solid - cutters[0]
   else:
     cutter_union = m3d.Manifold.batch_boolean(cutters, m3d.OpType.Add)
     result = solid - cutter_union
-  return _manifold_to_tris(result)
+  out_tris = _manifold_to_tris(result)
+  if not out_tris:
+    raise RuntimeError(
+      "O corte booleano resultou em uma malha vazia (possível auto-interseção ou partes sobrepostas). "
+      "Verifique a geometria ou reduza o raio/distância."
+    )
+  return out_tris
 
 
 def round_mesh_edges(

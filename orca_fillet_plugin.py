@@ -6,7 +6,7 @@
 # name = "OrcaFillet"
 # description = "Estúdio 3D interativo (estilo Fusion 360) com booleana exata (manifold3d) para arredondar e chanfrar arestas de primitivas e peças prontas sem deformar furos ou faces."
 # author = "RickHardBR"
-# version = "1.1.0"
+# version = "1.1.1"
 # ///
 """OrcaFillet — Plugin OrcaSlicer (arquivo único autocontido) — v0.5.0."""
 
@@ -811,9 +811,112 @@ def _tris_to_manifold(tris: Sequence[Tri], np_mod: Any, m3d_mod: Any, precision:
       ids.append(idx)
     if ids[0] != ids[1] and ids[1] != ids[2] and ids[0] != ids[2]:
       faces.append((ids[0], ids[1], ids[2]))
+  if not faces:
+    return m3d_mod.Manifold()
   vp = np_mod.asarray(verts, dtype=np_mod.float32)
   tv = np_mod.asarray(faces, dtype=np_mod.uint32)
-  return m3d_mod.Manifold(m3d_mod.Mesh(vert_properties=vp, tri_verts=tv))
+  mesh = m3d_mod.Mesh(vert_properties=vp, tri_verts=tv)
+  if hasattr(mesh, "merge"):
+    try:
+      mesh.merge()
+    except Exception:
+      pass
+  return m3d_mod.Manifold(mesh)
+
+
+def _split_mesh_shells(tris: Sequence[Tri], precision: int = 4) -> List[List[Tri]]:
+  """Separa uma malha em cascas (componentes conectados) que compartilham vértices."""
+  n = len(tris)
+  if n == 0:
+    return []
+  parent = list(range(n))
+
+  def find(x: int) -> int:
+    while parent[x] != x:
+      parent[x] = parent[parent[x]]
+      x = parent[x]
+    return x
+
+  def union(a: int, b: int) -> None:
+    ra, rb = find(a), find(b)
+    if ra != rb:
+      parent[ra] = rb
+
+  vert_owner: Dict[Tuple[float, float, float], int] = {}
+  for ti, (a, b, c) in enumerate(tris):
+    for v in (a, b, c):
+      k = (round(v[0], precision), round(v[1], precision), round(v[2], precision))
+      prev = vert_owner.get(k)
+      if prev is None:
+        vert_owner[k] = ti
+      else:
+        union(ti, prev)
+
+  groups: Dict[int, List[Tri]] = {}
+  for ti, tri in enumerate(tris):
+    groups.setdefault(find(ti), []).append(tri)
+  return list(groups.values())
+
+
+def _is_manifold_valid(solid: Any) -> bool:
+  if solid is None:
+    return False
+  try:
+    if hasattr(solid, "is_empty") and solid.is_empty():
+      return False
+    return int(solid.num_tri()) > 0 if hasattr(solid, "num_tri") else True
+  except Exception:
+    return False
+
+
+def _build_solid_manifold(tris: Sequence[Tri], np_mod: Any, m3d_mod: Any) -> Any:
+  """Constrói um sólido Manifold válido, unindo múltiplas cascas/sub-volumes se necessário."""
+  for prec in (5, 3):
+    try:
+      s = _tris_to_manifold(tris, np_mod, m3d_mod, precision=prec)
+      if _is_manifold_valid(s):
+        return s
+    except Exception:
+      pass
+
+  shells = _split_mesh_shells(tris, precision=4)
+  valid_shells = []
+  for sh in shells:
+    if len(sh) < 4:
+      continue
+    cur_sh = sh
+    try:
+      if compute_mesh_stats(cur_sh)["volume_mm3"] < 0:
+        cur_sh = [(a, c, b) for a, b, c in cur_sh]
+    except Exception:
+      pass
+    for prec in (5, 3):
+      try:
+        ms = _tris_to_manifold(cur_sh, np_mod, m3d_mod, precision=prec)
+        if _is_manifold_valid(ms):
+          valid_shells.append(ms)
+          break
+      except Exception:
+        pass
+  if not valid_shells:
+    return None
+  if len(valid_shells) == 1:
+    return valid_shells[0]
+  try:
+    merged = m3d_mod.Manifold.batch_boolean(valid_shells, m3d_mod.OpType.Add)
+    if _is_manifold_valid(merged):
+      return merged
+  except Exception:
+    pass
+  acc = valid_shells[0]
+  for ms in valid_shells[1:]:
+    try:
+      nxt = acc + ms
+      if _is_manifold_valid(nxt):
+        acc = nxt
+    except Exception:
+      pass
+  return acc if _is_manifold_valid(acc) else None
 
 
 def _manifold_to_tris(solid: Any) -> List[Tri]:
@@ -899,12 +1002,25 @@ def boolean_round_mesh_edges(
       extend_end=max(float(extend_ends), m1),
     )
     if ctris:
-      cutters.append(_tris_to_manifold(ctris, np, m3d))
+      cm = _tris_to_manifold(ctris, np, m3d)
+      if _is_manifold_valid(cm):
+        cutters.append(cm)
   if not cutters:
     raise RuntimeError("Nenhuma aresta convexa válida selecionada para corte booleano.")
-  solid = _tris_to_manifold(tris, np, m3d)
+  solid = _build_solid_manifold(tris, np, m3d)
+  if solid is None:
+    raise RuntimeError(
+      "A malha desta peça possui arestas abertas ou não-manifold e não pôde ser convertida em sólido fechado. "
+      "No OrcaSlicer, tente reparar o modelo (Reparar / Fix model) ou unir as partes antes de aplicar o corte."
+    )
   result = (solid - cutters[0]) if len(cutters) == 1 else (solid - m3d.Manifold.batch_boolean(cutters, m3d.OpType.Add))
-  return _manifold_to_tris(result)
+  out_tris = _manifold_to_tris(result)
+  if not out_tris:
+    raise RuntimeError(
+      "O corte booleano resultou em uma malha vazia (possível auto-interseção ou partes sobrepostas). "
+      "Verifique a geometria ou reduza o raio/distância."
+    )
+  return out_tris
 
 
 def round_mesh_edges(
@@ -2057,7 +2173,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
 <body>
   <div class="header">
     <div>
-      <h1>OrcaFillet <span style="font-size:11px;color:var(--muted);font-weight:400;">v1.1.0</span></h1>
+      <h1>OrcaFillet <span style="font-size:11px;color:var(--muted);font-weight:400;">v1.1.1</span></h1>
     </div>
     <div class="tabs">
       <button class="tab-btn active" data-tab="prim" type="button">Peça na Mesa</button>
@@ -3091,12 +3207,17 @@ PAGE_HTML = r"""<!DOCTYPE html>
     if (!confirm('Atenção: todas as modificações feitas serão apagadas e o item voltará ao estado original. Deseja continuar?')) return;
     readyOps = [];
     readySel.clear();
+    readyTrims = {};
     readyFaceTris = [];
-    renderReadyOps();
+    if (currentReadyKey) delete readyPieceStates[currentReadyKey];
+    renderReadyOps(true);
+    refreshFilteredPlateLists();
     recomputeReadyPreview();
     drawReadyScene();
   };
   $('btnClearReadyWorkspace').onclick = () => {
+    saveCurrentReadyState(true);
+    currentReadyKey = null;
     readyTris = [];
     readyBaseTris = [];
     readyEdges = [];
@@ -3117,7 +3238,8 @@ PAGE_HTML = r"""<!DOCTYPE html>
     $('stlInfo').innerHTML = '';
     const sb = $('stlStatus'); if (sb) { sb.style.display = 'none'; sb.innerHTML = ''; }
     syncTrimInputsToActiveEdge();
-    renderReadyOps();
+    renderReadyOps(true);
+    refreshFilteredPlateLists();
     drawReadyScene();
   };
   $('btnToggleHidden').onclick = () => {
@@ -3163,6 +3285,39 @@ PAGE_HTML = r"""<!DOCTYPE html>
   let readyFaceTris = [];
   let readyProjTris = [];
   let primWorkspaceCleared = false;
+  let readyPieceStates = {};
+  let currentReadyKey = null;
+
+  function getReadyPieceKey(source, plateIdx, stlPath) {
+    if (source === 'plate') return `plate:${plateIdx}`;
+    const p = String(stlPath || '').trim();
+    return p ? `file:${p}` : null;
+  }
+
+  function cloneReadyOps(ops) {
+    return (ops || []).map((op) => ({
+      ...op,
+      selected_ids: (op.selected_ids || []).slice(),
+      edge_trims: op.edge_trims ? JSON.parse(JSON.stringify(op.edge_trims)) : undefined,
+    }));
+  }
+
+  function saveCurrentReadyState(skipRefresh) {
+    if (!currentReadyKey) return;
+    if (!readyOps.length && !Object.keys(readyTrims).length) {
+      delete readyPieceStates[currentReadyKey];
+    } else {
+      readyPieceStates[currentReadyKey] = {
+        ops: cloneReadyOps(readyOps),
+        trims: JSON.parse(JSON.stringify(readyTrims)),
+        sel: Array.from(readySel),
+        activeEdgeId: readyActiveEdgeId,
+      };
+    }
+    if (!skipRefresh && typeof refreshFilteredPlateLists === 'function') {
+      refreshFilteredPlateLists();
+    }
+  }
 
   function getEdgeTrim(eid) {
     return readyTrims[eid] || { start: 0, end: 0 };
@@ -3185,7 +3340,8 @@ PAGE_HTML = r"""<!DOCTYPE html>
     else delete readyTrims[readyActiveEdgeId];
   }
 
-  function renderReadyOps() {
+  function renderReadyOps(skipSave) {
+    if (!skipSave) saveCurrentReadyState(false);
     const wrap = $('readyOpsList');
     if (!wrap) return;
     if (!readyOps.length) {
@@ -3503,9 +3659,13 @@ PAGE_HTML = r"""<!DOCTYPE html>
       const el = document.createElement('div'); el.className = 'obj-item';
       const safeTitle = String(obj.name || '').replace(/"/g, '&quot;');
       const plateTag = typeof obj.plate_index === 'number' ? ` · Mesa ${obj.plate_index + 1}` : '';
-      el.innerHTML = `<div class="obj-name" title="${safeTitle}">${obj.name}</div><div class="obj-meta">${obj.width}×${obj.depth}×${obj.height} mm${plateTag}</div><div style="margin-top:5px;display:flex;gap:4px;"><button type="button" class="btn-sec" data-act="real" style="padding:3px 6px;font-size:10px;border-color:#00ae9b;color:#5eead4;">Malha real 3D</button><button type="button" class="btn-sec" data-act="prim" style="padding:3px 6px;font-size:10px;">Primitiva</button></div>`;
+      const st = readyPieceStates[`plate:${obj.index}`];
+      const modTag = (st && st.ops && st.ops.length) ? ` · <span style="color:#5eead4;font-weight:600;">● ${st.ops.length} corte(s)</span>` : '';
+      el.innerHTML = `<div class="obj-name" title="${safeTitle}">${obj.name}</div><div class="obj-meta">${obj.width}×${obj.depth}×${obj.height} mm${plateTag}${modTag}</div><div style="margin-top:5px;display:flex;gap:4px;"><button type="button" class="btn-sec" data-act="real" style="padding:3px 6px;font-size:10px;border-color:#00ae9b;color:#5eead4;">Malha real 3D</button><button type="button" class="btn-sec" data-act="prim" style="padding:3px 6px;font-size:10px;">Primitiva</button></div>`;
+      if (currentReadyKey === `plate:${obj.index}`) el.classList.add('active');
       el.querySelector('[data-act="real"]').onclick = (ev) => {
         ev.stopPropagation();
+        saveCurrentReadyState(true);
         readySource = 'plate'; readyPlateIdx = obj.index;
         post({ type: 'load_ready_mesh', source: 'plate', index: obj.index, angle_deg: parseFloat($('stlAngleInput').value) || 35 });
       };
@@ -3519,6 +3679,7 @@ PAGE_HTML = r"""<!DOCTYPE html>
         switchTab('prim');
       };
       el.onclick = () => {
+        saveCurrentReadyState(true);
         readySource = 'plate'; readyPlateIdx = obj.index;
         post({ type: 'load_ready_mesh', source: 'plate', index: obj.index, angle_deg: parseFloat($('stlAngleInput').value) || 35 });
       };
@@ -3980,8 +4141,12 @@ PAGE_HTML = r"""<!DOCTYPE html>
       const el = document.createElement('div'); el.className = 'obj-item';
       const safeTitle = String(obj.name || '').replace(/"/g, '&quot;');
       const plateTag = typeof obj.plate_index === 'number' ? ` · Mesa ${obj.plate_index + 1}` : '';
-      el.innerHTML = `<div class="obj-name" title="${safeTitle}">${obj.name}</div><div class="obj-meta">${labels[obj.primitive] || obj.primitive} · ${obj.width}×${obj.depth}×${obj.height} mm${plateTag}</div><div style="margin-top:5px;display:flex;gap:4px;"><button type="button" class="btn-sec" data-act="real" style="padding:3px 6px;font-size:10px;border-color:#00ae9b;color:#5eead4;">Malha real 3D</button><button type="button" class="btn-sec" data-act="prim" style="padding:3px 6px;font-size:10px;">Primitiva</button></div>`;
+      const st = readyPieceStates[`plate:${obj.index}`];
+      const modTag = (st && st.ops && st.ops.length) ? ` · <span style="color:#5eead4;font-weight:600;">● ${st.ops.length} corte(s)</span>` : '';
+      el.innerHTML = `<div class="obj-name" title="${safeTitle}">${obj.name}</div><div class="obj-meta">${labels[obj.primitive] || obj.primitive} · ${obj.width}×${obj.depth}×${obj.height} mm${plateTag}${modTag}</div><div style="margin-top:5px;display:flex;gap:4px;"><button type="button" class="btn-sec" data-act="real" style="padding:3px 6px;font-size:10px;border-color:#00ae9b;color:#5eead4;">Malha real 3D</button><button type="button" class="btn-sec" data-act="prim" style="padding:3px 6px;font-size:10px;">Primitiva</button></div>`;
+      if (currentReadyKey === `plate:${obj.index}`) el.classList.add('active');
       const openReal = () => {
+        saveCurrentReadyState(true);
         document.querySelectorAll('.obj-item').forEach((n) => n.classList.remove('active')); el.classList.add('active');
         readySource = 'plate'; readyPlateIdx = obj.index;
         switchTab('stl');
@@ -4037,15 +4202,32 @@ PAGE_HTML = r"""<!DOCTYPE html>
           $('stlPathInput').value = msg.saved_path;
           if ($('stlPathInputPrim')) $('stlPathInputPrim').value = msg.saved_path;
         }
+        const nextKey = getReadyPieceKey(readySource, readyPlateIdx, msg.saved_path || $('stlPathInput').value);
+        currentReadyKey = nextKey;
+        const saved = nextKey ? readyPieceStates[nextKey] : null;
         readyBaseTris = (msg.tris || []).slice();
-        readyTris = msg.tris || []; readyEdges = msg.sharp_edges || []; readySel = new Set(); readyOps = [];
+        readyTris = msg.tris || []; readyEdges = msg.sharp_edges || [];
         readyFaceTris = []; readyProjTris = [];
-        readyTrims = {}; readyActiveEdgeId = null; syncTrimInputsToActiveEdge();
-        renderReadyOps();
+        if (saved) {
+          readyOps = cloneReadyOps(saved.ops);
+          readyTrims = JSON.parse(JSON.stringify(saved.trims || {}));
+          readySel = new Set(saved.sel || []);
+          readyActiveEdgeId = saved.activeEdgeId || null;
+        } else {
+          readySel = new Set(); readyOps = []; readyTrims = {}; readyActiveEdgeId = null;
+        }
+        syncTrimInputsToActiveEdge();
+        renderReadyOps(true);
+        refreshFilteredPlateLists();
         $('readyMeshStats').textContent = `${msg.total_sharp} arestas · ${(msg.stats || {}).triangles || 0} triângulos`;
         $('stlInfo').innerHTML = msg.truncated ? `<b>Aviso:</b> malha grande — prévia limitada a 80.000 triângulos (exportação usa a malha completa).` : `Peça <b>${msg.name}</b> carregada: <b>${msg.total_sharp}</b> arestas vivas.`;
-        showStatus('stlStatus', true, `Peça <b>${msg.name}</b> pronta! Clique para selecionar 1 aresta ou <b>Shift+clique</b> para várias.`);
-        drawReadyScene();
+        if (saved && readyOps.length) {
+          showStatus('stlStatus', true, `Peça <b>${msg.name}</b> restaurada com <b>${readyOps.length}</b> corte(s) anterior(es)!`);
+          recomputeReadyPreview();
+        } else {
+          showStatus('stlStatus', true, `Peça <b>${msg.name}</b> pronta! Clique para selecionar 1 aresta ou <b>Shift+clique</b> para várias.`);
+          drawReadyScene();
+        }
       } else if (msg.type === 'ready_preview_data') {
         readyTris = msg.tris || [];
         readyFaceTris = [];
